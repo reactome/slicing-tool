@@ -98,3 +98,6 @@ updateReviewStatusToSource=false
 
 # Use to store cytoscape.js JSON diagram files
 cytoscapeJSJsonFolder=/Users/wug/Documents/web_curator_tool/diagram/cytoscape
+# If true, abort the slice when a cytoscape.js JSON file cannot be converted. Otherwise
+# the old diagram XML is used for it and the failures are reported at the end of extractPathwayDiagrams()
+failOnCytoscapeConversionError=false

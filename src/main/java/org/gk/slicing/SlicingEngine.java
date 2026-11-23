@@ -1604,6 +1604,8 @@ public class SlicingEngine {
             if (engine instanceof GraphDBSliceToRelTool) {
                 String folderName = properties.getProperty("cytoscapeJSJsonFolder");
                 ((GraphDBSliceToRelTool)engine).setCytoscapeFolderName(folderName);
+                String failOnError = properties.getProperty("failOnCytoscapeConversionError");
+                ((GraphDBSliceToRelTool)engine).setFailOnCytoscapeConversionError("true".equalsIgnoreCase(failOnError));
             }
             
             // For review status

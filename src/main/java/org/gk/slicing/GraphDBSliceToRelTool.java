@@ -22,8 +22,19 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
     // Temporary storage for top-level IDs to be sliced for debugging and testing
     private Map<Long, GKInstance> id2InstanceMap;
     private String cytoscapeFolderName;
+    // If true, a Cytoscape JSON that cannot be converted aborts the slice instead of
+    // falling back to the old diagram XML in the source database.
+    private boolean failOnCytoscapeConversionError = false;
 
     public GraphDBSliceToRelTool() {
+    }
+
+    public boolean isFailOnCytoscapeConversionError() {
+        return failOnCytoscapeConversionError;
+    }
+
+    public void setFailOnCytoscapeConversionError(boolean failOnCytoscapeConversionError) {
+        this.failOnCytoscapeConversionError = failOnCytoscapeConversionError;
     }
 
     public String getCytoscapeFolderName() {
@@ -189,6 +200,8 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
         // Additional step to remove events that should not be released but in the diagrams for some reasons
         CytoscapJSToDiagramXMLConverter converter = new CytoscapJSToDiagramXMLConverter();
         List<Long> toBeRemoved = new ArrayList<>();
+        // Diagrams whose Cytoscape JSON could not be converted, so the old diagram XML is used
+        Map<GKInstance, String> failedConversions = new LinkedHashMap<>();
         for (Long dbId : sliceMap.keySet()) {
             GKInstance inst = sliceMap.get(dbId);
             if (!inst.getSchemClass().isa(ReactomeJavaConstants.PathwayDiagram))
@@ -230,7 +243,9 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
                         logger.info("Updated diagramXML for " + inst + " from " + fileName);
                     }
                     catch(Exception e) {
-                        logger.error("SlicingEngine.extractPathwayDiagrams(): " + e, e);
+                        logger.error("Cannot convert " + fileName + " for " + inst +
+                                     ". Falling back to the diagram XML in the source database: " + e, e);
+                        failedConversions.put(inst, fileName + ": " + e);
                     }
                 }
                 else {
@@ -250,6 +265,7 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
                 }
             }
         }
+        reportFailedConversions(failedConversions);
         logger.info("PathwayDiagrams having representedPathways all not released: " + toBeRemoved.size());
         sliceMap.keySet().removeAll(toBeRemoved);
         // Remove events that are not in the slice, which means they are not released.
@@ -272,6 +288,24 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
         logger.info("Empty PathwayDiagrams without text: " + toBeRemoved.size());
         sliceMap.keySet().removeAll(toBeRemoved);
         logger.info("Total extracted instances after extractPathwayDiagrams(): " + sliceMap.size());
+    }
+
+    private void reportFailedConversions(Map<GKInstance, String> failedConversions) {
+        if (failedConversions.isEmpty()) {
+            logger.info("All Cytoscape JSON diagram files were converted.");
+            return;
+        }
+        StringBuilder msg = new StringBuilder();
+        msg.append(failedConversions.size())
+           .append(" Cytoscape JSON diagram file(s) could not be converted. ")
+           .append("The old diagram XML from the source database is used for them, so recent drawing changes are NOT in the slice:");
+        failedConversions.forEach((inst, reason) -> msg.append("\n\t").append(inst).append(" -> ").append(reason));
+        String text = msg.toString();
+        logger.error(text);
+        // Also print to stderr so it is seen even when the log is not checked
+        System.err.println("WARNING: " + text);
+        if (failOnCytoscapeConversionError)
+            throw new IllegalStateException(text);
     }
 
     private void setStableIdReleased() throws Exception {

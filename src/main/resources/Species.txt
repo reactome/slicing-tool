@@ -1,2 +1,143 @@
+9638293	Actinidia chinensis
+9029789	Aegilops tauschii
+9933480	Aegilops umbellulata
+9029816	Amborella trichopoda
+9689284	Ananas comosus
+9634275	Arabidopsis halleri
+9029799	Arabidopsis lyrata
+170905	Arabidopsis thaliana
+9029800	Arachis duranensis
+9933487	Arachis hypogaea
+9029794	Arachis ipaensis
+9659015	Asparagus officinalis
+9933464	Avena sativa
+9029809	Beta vulgaris
+9029858	Brachypodium distachyon
+9823440	Brassica juncea
+9029842	Brassica napus
+9029848	Brassica oleracea
+9029829	Brassica rapa
+9029840	Cajanus cajan
+9764195	Camelina sativa
+9658999	Cannabis sativa
+9659007	Cannabis sativa subsp. indica
+9659019	Capsella rubella
+9029830	Capsicum annuum
+9689234	Chara braunii
+9764178	Chenopodium quinoa
+9029849	Chlamydomonas reinhardtii
+9029955	Chondrus crispus
+9029970	Cicer arietinum
+9659002	Citrullus lanatus
+9689253	Citrus clementina
+9029928	Citrus sinensis
+9029942	Coffea canephora
+9029886	Corchorus capsularis
+9659005	Corchorus olitorius
+9764156	Corylus avellana
+9823442	Corymbia citriodora
+9764158	Cucumis melo
+9029938	Cucumis sativus
+176783	Cyanidioschyzon merolae
+9659240	Cynara cardunculus var. scolymus
+9617171	Daucus carota
+9823416	Digitaria exilis
+9029909	Dioscorea rotundata
+9823402	Echinochloa crus-galli
+9689261	Eragrostis curvula
+9659258	Eragrostis tef
+9030083	Erythranthe guttata
+9029945	Eucalyptus grandis
+9764181	Ficus carica
+9029959	Fragaria vesca
+9933481	Fraxinus excelsior (European ash)
+9030171	Galdieria sulphuraria
+9030184	Glycine max
+9933483	Glycine soja
+9030136	Gossypium raimondii
+9030090	Helianthus annuus
+9030156	Hordeum vulgare
+9659256	Humulus lupulus
+9659299	Humulus lupulus var. lupulus
+9689266	Ipomoea triloba
+9030097	Jatropha curcas
+9764205	Juglans regia
+10008476	Lablab purpureus
+9764170	Lactuca sativa
+9933452	Lathyrus sativus
+9030016	Leersia perrieri
+9823393	Lolium perenne
+9030174	Lupinus angustifolius
+9030106	Malus domestica
+9030186	Manihot esculenta
+9659282	Marchantia polymorpha
+9030180	Medicago truncatula
+9030066	Musa acuminata
+9659286	Nelumbo nucifera
+9030188	Nicotiana attenuata
+9764228	Nymphaea colorata
+9764163	Olea europaea
+9689245	Olea europaea var. sylvestris
+9030064	Oryza australiensis
+9030142	Oryza barthii
+9030168	Oryza brachyantha
+3901728	Oryza glaberrima
+9030053	Oryza glumaepatula
+9030039	Oryza longistaminata
+9030157	Oryza meridionalis
+9030108	Oryza meyeriana var. granulata
+9030195	Oryza minuta
+9030058	Oryza nivara
+9030094	Oryza officinalis
+9030159	Oryza punctata
+9030189	Oryza rufipogon
 186860	Oryza sativa
-
+2672107	Oryza sativa Indica Group
+9030178	Oryza sativa aus subgroup
+9030014	Ostreococcus lucimarinus
+9638281	Panicum hallii ("FIL2")
+9640352	Panicum hallii var. hallii ("HAL2")
+9764232	Papaver somniferum
+9030118	Phaseolus vulgaris
+9030049	Phoenix dactylifera
+9659277	Phyllostachys edulis
+9030120	Physcomitrella patens
+9030062	Picea abies
+9030101	Pinus taeda
+9689249	Pistacia vera
+9823412	Pisum sativum
+9030218	Populus trichocarpa
+9689230	Prunus avium
+9689236	Prunus dulcis
+9030258	Prunus persica
+9823406	Quercus lobata
+9823405	Quercus suber
+9764215	Rosa chinensis
+9689251	Saccharum spontaneum
+9659233	Salvia hispanica
+9823417	Secale cereale
+9030241	Selaginella moellendorffii
+9764192	Sesamum indicum
+9030295	Setaria italica
+9764219	Setaria viridis
+9030266	Solanum lycopersicum
+9030246	Solanum tuberosum
+9030244	Sorghum bicolor
+10008478	Spheno stenocarpa
+9030252	Synechocystis sp. PCC 6803
+9030224	Theobroma cacao
+9030292	Trifolium pratense
+2408547	Triticum aestivum
+9622673	Triticum dicoccoides
+9933457	Triticum spelta subsp. spelta
+9933479	Triticum timopheevii subsp. timopheevii
+9030261	Triticum turgidum
+9030253	Triticum urartu
+9933478	Vicia faba var. faba
+9617169	Vigna angularis
+6793564	Vigna radiata
+9823415	Vigna unguiculata
+9030216	Vitis vinifera
+9030233	Zea mays
+9728693	Zea mays ver5
+9659284	Zoysia japonica

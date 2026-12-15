@@ -179,7 +179,7 @@ Ported in `org.gk.slicing.graph.SlicePostProcessor` (unit tests: `SlicePostProce
 | `addReleaseNumber` | `addRelease(number, date)` | In memory; dbId = largest in the slice + 1 (the relational slice got the next auto-increment, the same). |
 | `setStableIdReleased` (slice part) | `setStableIdReleased()` | Setting it in the source stays in GraphDBInstanceManager. |
 | `addFrontPage` | — | The writer's TopLevelPathway class. |
-| `extractPathwayDiagrams` (GraphDBSliceToRelTool) | `extractPathwayDiagrams(cytoscapeDir, xmlDir, converter, failOnConversionError)` | Layout from the Cytoscape JSON if edited, otherwise from the one-time XML export (see "Pathway diagrams" below) instead of MySQL. The diagram XML is stored in a `storedATXML` property of the PathwayDiagram node. |
+| `extractPathwayDiagrams` (GraphDBSliceToRelTool) | `extractPathwayDiagrams(cytoscapeDir, xmlDir, converter, failOnConversionError)` | Layout from the Cytoscape JSON if edited, otherwise from the one-time XML export (see "Pathway diagrams" below) instead of MySQL. In graph mode the diagram XML is written into `<slicingDiagramDir>/<diagramDbId>.xml` files, not into the graph. |
 
 **Per-step check against the old code** (`PostProcessingEquivalenceTests`, manual): one extraction is copied down both
 paths, and after each step the attributes it touches are compared on every instance, plus which instances are in the
@@ -247,6 +247,7 @@ New properties:
 |---|---|
 | `sliceTarget` | `graph` for this mode |
 | `slicingGraphDir` | database directory to create (must not exist or be empty) |
+| `slicingDiagramDir` | directory for the diagram XML files, `<PathwayDiagram dbId>.xml` (must not exist or be empty). Written after the database; the XML is kept out of the graph so that it is as thin as the production graph, which has no diagram XML either. |
 | `diagramXmlFolder` | the `DiagramXmlExporter` output |
 | `previousSliceGraphDir` | optional: previous slice as a graph database directory; otherwise `previousSliceDb*` (MySQL). Used only with `needUpdateTrackers=true`, as in the relational mode. |
 
@@ -275,7 +276,7 @@ Same settings (`topics_test.txt` = Autophagy, previous slice `reactome_97_plus_i
 |---|---|
 | Release node: dbId 10005076 in A, 10005077 in B | The same instance ("97 on 2026-04-02"). The relational mode gives the next DB_ID to the FrontPage first, then to `_Release`; there is no FrontPage in the graph. |
 | 5,371 `deletedStId`, 246 `moleculeType` only in A | Copied from the curator graph on purpose. `moleculeType` is no longer copied (Dec 15), so it is gone from this list. |
-| 9 `PathwayDiagram.storedATXML` only in A | graph-importer does not import it (no such field in graph-core). Compared separately with `storedATXML` in the MySQL slice: all 9 identical (8 exactly, 1 except `nextId`). |
+| 9 `PathwayDiagram.storedATXML` only in A | graph-importer does not import it (no such field in graph-core). Compared separately with `storedATXML` in the MySQL slice: all 9 identical (8 exactly, 1 except `nextId`).. Since then (Dec 15) the XML is in diagram files instead; the files are byte-identical to it. |
 | 15 `equivalentTo` only in A | graph-importer writes one edge per pair. |
 
 Everything else is identical, including all post-processing results.

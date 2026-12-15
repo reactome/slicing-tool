@@ -372,8 +372,9 @@ public class SlicePostProcessor {
      *     {@link DiagramXmlExporter}; the old method read it from MySQL); remove the diagram if there is neither;</li>
      * <li>remove the events that are not released, and what is drawn only for them
      *     (PathwayDiagramSlicingHelper.removeDoNotReleaseEvents(), looking things up in this slice);</li>
-     * <li>store the diagram XML in the storedATXML attribute (written by the slice graph writer as a node
-     *     property), and the new width and height if the diagram changed.</li>
+     * <li>store the diagram XML in the storedATXML attribute, and the new width and height if the diagram changed.
+     *     (Graph mode takes the XML off before writing the graph and writes it into files; see
+     *     GraphDBSliceToGraphTool.)</li>
      * </ol>
      * A Cytoscape file that cannot be converted falls back to the archived XML, and is reported; with
      * failOnConversionError, it is an error instead.

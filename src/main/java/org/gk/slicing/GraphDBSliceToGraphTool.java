@@ -1,11 +1,15 @@
 package org.gk.slicing;
 
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.TreeMap;
 
 import org.gk.persistence.MySQLAdaptor;
 import org.gk.slicing.graph.BatchInserterSink;
@@ -32,7 +36,9 @@ import org.springframework.data.neo4j.core.Neo4jClient;
  * <li>the Release instance; with setReleasedInStableIdentifier, released = true for StableIdentifiers in the slice
  *     (and, after the slice has been written, in the source);</li>
  * <li>graph-only properties copied from the source (SourcePropertyReader);</li>
- * <li>writing the slice (SliceGraphWriter, BatchInserterSink) into slicingGraphDir, which must not exist or be empty.</li>
+ * <li>writing the slice (SliceGraphWriter, BatchInserterSink) into slicingGraphDir, which must not exist or be empty;</li>
+ * <li>then the diagram XML, as &lt;PathwayDiagram dbId&gt;.xml files, into slicingDiagramDir. The XML is not
+ *     stored in the graph, to keep it as thin as the production graph, which has no diagram XML either.</li>
  * </ol>
  *
  * Properties, in addition to those shared with the relational mode (releaseTopicsFileName, speciesFileName,
@@ -40,6 +46,7 @@ import org.springframework.data.neo4j.core.Neo4jClient;
  * setReleasedInStableIdentifier, needUpdateTrackers):
  * <ul>
  * <li>slicingGraphDir: the database directory to create;</li>
+ * <li>slicingDiagramDir: the directory for the slice's diagram XML files (must not exist or be empty);</li>
  * <li>diagramXmlFolder: the diagram XML exported once by DiagramXmlExporter;</li>
  * <li>previousSliceGraphDir (optional): the previous slice as a graph database directory, for the review status
  *     step. If it is not set, the relational previous slice (previousSliceDb*) is used. Either is used only with
@@ -61,6 +68,7 @@ public class GraphDBSliceToGraphTool {
     private boolean setReleasedInStableIdentifier;
     private PreviousSliceReader previousSlice;
     private File sliceGraphDir;
+    private File sliceDiagramDir;
 
     public static GraphDBSliceToGraphTool fromProperties(Properties props) throws Exception {
         GraphDBSliceToGraphTool tool = new GraphDBSliceToGraphTool();
@@ -77,6 +85,7 @@ public class GraphDBSliceToGraphTool {
         tool.failOnCytoscapeConversionError = "true".equalsIgnoreCase(props.getProperty("failOnCytoscapeConversionError"));
         tool.setReleasedInStableIdentifier = "true".equalsIgnoreCase(props.getProperty("setReleasedInStableIdentifier"));
         tool.sliceGraphDir = new File(required(props, "slicingGraphDir"));
+        tool.sliceDiagramDir = new File(required(props, "slicingDiagramDir"));
         if ("true".equalsIgnoreCase(props.getProperty("needUpdateTrackers"))) {
             String previousGraphDir = props.getProperty("previousSliceGraphDir");
             if (previousGraphDir != null && !previousGraphDir.trim().isEmpty()) {
@@ -114,8 +123,9 @@ public class GraphDBSliceToGraphTool {
     public SliceGraphWriter.Report slice() throws Exception {
         long start = System.currentTimeMillis();
         logger.info("Graph slicing into " + sliceGraphDir.getAbsolutePath() + ". Top-level pathways: " + topLevelIds);
-        // Fail early, before the long extraction, if the target cannot be written
-        checkTargetDirectory();
+        // Fail early, before the long extraction, if the targets cannot be written
+        checkEmptyDirectory(sliceGraphDir, "slicingGraphDir");
+        checkEmptyDirectory(sliceDiagramDir, "slicingDiagramDir");
 
         long time = System.currentTimeMillis();
         GraphDBInstanceManager manager = GraphDBInstanceManager.getInstance();
@@ -150,6 +160,9 @@ public class GraphDBSliceToGraphTool {
         }
         logger.info("Post-processing: " + slice.size() + " instances in " + seconds(time) + " s");
 
+        // The diagram XML goes into files, not into the graph
+        Map<Long, String> diagramXmls = takeDiagramXmls(slice);
+
         time = System.currentTimeMillis();
         SliceGraphWriter writer = new SliceGraphWriter();
         writer.setCopiedProperties(new SourcePropertyReader(manager.getBean(Neo4jClient.class)).read(slice.keySet()));
@@ -158,6 +171,7 @@ public class GraphDBSliceToGraphTool {
             report = writer.write(slice, topLevelIds, sink);
         }
         logger.info("Writing: " + seconds(time) + " s. " + report.summary());
+        writeDiagramXmls(diagramXmls);
 
         // As in the relational mode, the source is changed only after the slice has been written
         if (setReleasedInStableIdentifier)
@@ -166,13 +180,45 @@ public class GraphDBSliceToGraphTool {
         return report;
     }
 
-    private void checkTargetDirectory() {
-        if (!sliceGraphDir.exists())
+    /**
+     * Removes the storedATXML attribute (set by SlicePostProcessor.extractPathwayDiagrams()) from the PathwayDiagrams
+     * in the slice, so that it is not written into the graph.
+     * @return PathwayDiagram dbId -> diagram XML
+     */
+    static Map<Long, String> takeDiagramXmls(Map<Long, SimpleInstance> slice) {
+        Map<Long, String> xmls = new TreeMap<>();
+        for (SimpleInstance inst : slice.values()) {
+            if (!"PathwayDiagram".equals(inst.getSchemaClassName()) || inst.getAttributes() == null)
+                continue;
+            Object xml = inst.getAttributes().remove("storedATXML");
+            if (xml != null)
+                xmls.put(inst.getDbId(), xml.toString());
+            else
+                logger.error("PathwayDiagram " + inst.getDbId() + " has no diagram XML.");
+        }
+        return xmls;
+    }
+
+    private void writeDiagramXmls(Map<Long, String> xmls) throws IOException {
+        if (!sliceDiagramDir.exists() && !sliceDiagramDir.mkdirs())
+            throw new IOException("Cannot create " + sliceDiagramDir.getAbsolutePath());
+        long bytes = 0;
+        for (Map.Entry<Long, String> entry : xmls.entrySet()) {
+            byte[] content = entry.getValue().getBytes(StandardCharsets.UTF_8);
+            Files.write(new File(sliceDiagramDir, entry.getKey() + ".xml").toPath(), content);
+            bytes += content.length;
+        }
+        logger.info("Wrote " + xmls.size() + " diagram XML files (" + bytes / 1024 + " KB) into " +
+                    sliceDiagramDir.getAbsolutePath());
+    }
+
+    private static void checkEmptyDirectory(File dir, String property) {
+        if (!dir.exists())
             return;
-        String[] content = sliceGraphDir.list();
+        String[] content = dir.list();
         if (content == null || content.length > 0)
-            throw new IllegalStateException("slicingGraphDir exists and is not an empty directory: " +
-                                            sliceGraphDir.getAbsolutePath() + ". Remove it first or use another one.");
+            throw new IllegalStateException(property + " exists and is not an empty directory: " +
+                                            dir.getAbsolutePath() + ". Remove it first or use another one.");
     }
 
     private static long seconds(long since) {

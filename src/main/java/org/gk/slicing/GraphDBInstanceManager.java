@@ -318,6 +318,9 @@ public class GraphDBInstanceManager {
      */
     protected void setReleasedInStableIdentifiers(Collection<Long> dbIds) {
         logger.info("Setting released=true in the source for " + dbIds.size() + " StableIdentifier instances...");
+        if (defaultPersonId == null)
+            throw new IllegalStateException("GraphDBInstanceManager.setReleasedInStableIdentifiers(): " +
+                    "defaultPersonId is not set. It is required to create the InstanceEdit for the commit.");
         int failed = 0;
         for (Long dbId : dbIds) {
             SimpleInstance instance = sliceInstanceCache.get(dbId);

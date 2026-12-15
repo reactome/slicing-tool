@@ -42,7 +42,8 @@ import org.springframework.data.neo4j.core.Neo4jClient;
  *
  * Properties, in addition to those shared with the relational mode (releaseTopicsFileName, speciesFileName,
  * releaseNumber, releaseDate, lastReleaseDate, cytoscapeJSJsonFolder, failOnCytoscapeConversionError,
- * setReleasedInStableIdentifier, needUpdateTrackers):
+ * setReleasedInStableIdentifier, needUpdateTrackers, and defaultPersonId, required with
+ * setReleasedInStableIdentifier=true for the InstanceEdit of the commits to the curator graph):
  * <ul>
  * <li>slicingGraphDir: the database directory to create;</li>
  * <li>slicingDiagramDir: the directory for the slice's diagram XML files (must not exist or be empty);</li>
@@ -68,6 +69,8 @@ public class GraphDBSliceToGraphTool {
     private PreviousSliceReader previousSlice;
     private File sliceGraphDir;
     private File sliceDiagramDir;
+    // Person for the InstanceEdit created when StableIdentifiers are set released in the curator graph
+    private Long defaultPersonId;
 
     public static GraphDBSliceToGraphTool fromProperties(Properties props) throws Exception {
         GraphDBSliceToGraphTool tool = new GraphDBSliceToGraphTool();
@@ -83,6 +86,9 @@ public class GraphDBSliceToGraphTool {
             throw new IllegalArgumentException("diagramXmlFolder is not a directory: " + tool.diagramXmlDir);
         tool.failOnCytoscapeConversionError = "true".equalsIgnoreCase(props.getProperty("failOnCytoscapeConversionError"));
         tool.setReleasedInStableIdentifier = "true".equalsIgnoreCase(props.getProperty("setReleasedInStableIdentifier"));
+        // Checked here, before the long extraction, rather than when the commits fail at the end
+        if (tool.setReleasedInStableIdentifier)
+            tool.defaultPersonId = Long.valueOf(required(props, "defaultPersonId"));
         tool.sliceGraphDir = new File(required(props, "slicingGraphDir"));
         tool.sliceDiagramDir = new File(required(props, "slicingDiagramDir"));
         if ("true".equalsIgnoreCase(props.getProperty("needUpdateTrackers"))) {
@@ -130,6 +136,7 @@ public class GraphDBSliceToGraphTool {
         GraphDBInstanceManager manager = GraphDBInstanceManager.getInstance();
         manager.setTopLevelIDs(topLevelIds);
         manager.setSpeciesIds(speciesIds);
+        manager.setDefaultPersonId(defaultPersonId);
         manager.extractInstances();
         Map<Long, SimpleInstance> slice = manager.getSliceInstances();
         logger.info("Extraction: " + slice.size() + " instances in " + seconds(time) + " s");

@@ -227,6 +227,14 @@
             <classifier>plain</classifier>
         </dependency>
 
+		<!-- Writes the slice graph database directly as Neo4j store files (no transactions).
+		     Same library and version graph-importer used to build the curator graph. -->
+		<dependency>
+			<groupId>org.neo4j</groupId>
+			<artifactId>neo4j-batch-insert</artifactId>
+			<version>4.3.2</version>
+		</dependency>
+
 		<dependency>
 			<groupId>mysql</groupId>
 			<artifactId>mysql-connector-java</artifactId>

@@ -141,6 +141,14 @@ public class SlicingEngine {
     }
 
     /**
+     * If true, the MySQL command line tools (mysqldump, mysqladmin, mysql) are run from the local
+     * installation path instead of the PATH. Same as isInDev=true in the property file.
+     */
+    public void setInDev(boolean isInDev) {
+        this.isInDev = isInDev;
+    }
+    
+    /**
      * Set the data source for slicing. Usually this should be gk_central.
      * @param dba
      */

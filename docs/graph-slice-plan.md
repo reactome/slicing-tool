@@ -1,0 +1,204 @@
+# Slicing into a Graph Database: Plan
+
+Status: in progress (Dec 2026). Step 1 (the writer) is implemented in `org.gk.slicing.graph`; see
+"Writer: implementation notes" below.
+
+## Goal
+
+The slicing tool currently extracts released instances from the curator graph database (gk_central in
+Neo4j) and dumps them into a **relational** (MySQL) slice database. The target becomes a **Neo4j graph
+database** that uses the same graph model (graph-core `*.CT`) as the curator graph, so it can be read
+the same way as gk_central.
+
+## Current pipeline (relational target)
+
+`GraphDBSliceToRelTool.slice()`:
+
+1. `GraphDBInstanceManager.extractInstances()` reads the curator graph through curator-tool-ws
+   (`CurationController`) and produces `Map<Long, SimpleInstance>`. Some post-processing already happens
+   here on `SimpleInstance` (`handleDeleted`, author name → `Person`, pathway diagram clean-up, ...).
+2. `GraphToRelInstanceConvertManager` converts every `SimpleInstance` into a `GKInstance` (`sliceMap`).
+3. Post-processing runs on `GKInstance` (`addReleaseStatus`, `fillIncludedLocationForComplex`,
+   `fillAttributeValuesForEntitySets`, `copyReviewStatus`, `cleanUpPathwayFigures`,
+   `cleanUpNegativePrecedingEvents`, `extractPathwayDiagrams`/Cytoscape conversion, ...).
+4. `dumpInstances()` writes row by row to MySQL (9.4 min for a 544k-instance test slice), and then
+   `addFrontPage()`, `addReleaseNumber()` and `setStableIdReleased()` write straight to MySQL.
+
+## Decisions
+
+1. **Use `SimpleInstance` throughout; no `GKInstance` intermediate.**
+   - The graph → relational conversion layer goes away. That layer is where the recent Integer/Long and
+     attribute-renaming bugs were.
+   - MySQL is no longer needed at all (no target DB, no `prepareTargetDatabase()`, no relational schema).
+     Schema metadata comes from the graph-core classes.
+   - `SimpleInstance` attribute names already use graph names.
+   - The previous slice (needed by `copyReviewStatus`) will itself be a graph from the next release on.
+2. **The graph-writing code lives in slicing-tool, not in graph-importer.** `ReactomeAllInstancesImporter`
+   (graph-importer) is a migration tool for MySQL → curator graph. Its mapping rules (labels, edge
+   directions, `stoichiometry`/`order` on edges, computed properties) are ported here and rewritten to work
+   on `SimpleInstance`. graph-importer stays unchanged and serves as an independent reference
+   implementation for validation (D below). slicing-tool already gets graph-core `3.0.3.CT` through
+   curator-tool-ws, so the slice uses the same model version as the curator graph.
+3. **Write with Neo4j `BatchInserter`** (`neo4j-batch-insert` 4.3.2, the same library that built the
+   curator graph). It writes store files directly with no transactions: nodes first, then relationships,
+   then deferred constraints/indexes that are built when the server first starts. The 4.3 store opens on the
+   `neo4j:4.4-community` server. Community edition allows only one user database per server, so the slice
+   runs in its own Neo4j instance/container.
+   - Fallback (if the embedded engine conflicts with the Spring Boot 2.7 classpath, or after a move to
+     Neo4j 5): write CSV files and load them with `neo4j-admin import`. Both write paths implement the
+     same `GraphSink` interface.
+   - Not chosen: writing through Bolt/Cypher in batches (roughly 10–50× slower, and needs a running server).
+
+## Writer design (step 1)
+
+Package `org.gk.slicing.graph`:
+
+- `GraphModelMapper`: reads the graph-core domain classes by reflection (cached per class) to produce
+  - node labels: class hierarchy plus domain-model interfaces, plus `TopLevelPathway` for top-level pathways;
+  - the list of plain properties and relationships per class.
+- `SliceGraphWriter`: takes the final `Map<Long, SimpleInstance>` plus `topLevelIDs` and works in
+  two passes (nodes, then relationships), with a `dbId` → node-id map.
+  - Relationships: collapse repeated references in a `SimpleInstance` list into one edge carrying
+    `stoichiometry` (count) and `order` (first position). The same edge-direction rules as the importer:
+    `author`, `created`, `modified`, `edited`, `revised`, `reviewed`, `structureModified`,
+    `internalReviewed` and `modifiedList` point from the InstanceEdit to the instance; `inferredFrom`
+    becomes `inferredTo` in reverse; `reverseReaction`/`equivalentTo` are written once per pair; `modified`
+    keeps only the latest InstanceEdit.
+  - Computed properties recomputed from the slice: `stId`/`stIdVersion`/`oldStId`, `speciesName`,
+    `url`/`databaseName`, `isInDisease`, `isInferred`, `referenceType`, `trivial`, `hasDiagram`
+    (+ `diagramWidth`/`diagramHeight`), `taxId`, `orcidId`, `schemaClass`.
+  - Value types normalized (Integer vs Long, arrays for multi-valued plain properties).
+  - A reference to an instance outside the slice is a **hard error**, not a silent import.
+- `GraphSink` with the `BatchInserterSink` implementation (CSV later if needed).
+
+## Writer: implementation notes
+
+Classes: `SliceGraphWriter`, `GraphModelMapper`, `DerivedPropertyCalculator`, `PropertyValues`, `GraphSink`,
+`BatchInserterSink` (package `org.gk.slicing.graph`). Dependency added: `org.neo4j:neo4j-batch-insert:4.3.2`.
+`trivialMolecules.txt` copied from graph-importer.
+
+- The writer is the inverse of curator-tool-ws `CurationRepository.findInstanceFast()` (the loader used by the
+  extraction): relationship types/directions come from the same rules as its `getField2rel()`.
+- Change from graph-importer: `reverseReaction`/`equivalentTo` are written as declared (both directions if both
+  instances refer to each other). The reader follows OUTGOING edges only, so one edge per pair would lose the
+  value of one instance. This showed up as 15 missing `equivalentTo` edges in the first comparison.
+- Tests (the pom has `skipTests=true`, so run JUnit directly against `mvn dependency:build-classpath`):
+  - `SliceGraphWriterTests`: unit tests with an in-memory sink, plus a round trip through a real BatchInserter store.
+  - `SliceGraphWriterIntegrationTests` (manual, needs the local curator graph; run from the slicing-tool directory
+    so `.env` is found): extracts Autophagy, writes it in the same JVM as the curator-tool-ws Spring context
+    (no classpath conflicts), reads the store back and diffs every node/edge against the source graph
+    (`target/slice-graph-it/diff.txt`).
+
+First comparison (Autophagy + species, extraction only, Dec 14 2026): 29,708 nodes and 98,792 relationships;
+writing took 0.6 s and flushing the store 2.2 s. Remaining differences, all explained:
+
+| Difference | Cause |
+|---|---|
+| 232 references to instances not in the slice (`created`/`modified`/`modifiedList` → InstanceEdit, `author` → Person) | **Extraction gap**: instances added through the deleted/update-tracker paths are put in the slice without `extractReferences()`. The relational slice stored these as dangling DB_IDs. To fix in extraction (closure pass). |
+| 358 `renderedInstance` edges only in source | Intended: removed by `GraphDBInstanceManager.cleanUpRenderedInstanceInPD()`. |
+| `stIdVersion` differs (3) | Stale in the source: the StableIdentifier version was increased but the node property not updated. The slice value is the correct one. |
+| `url`/`databaseName` only in slice (GO terms, Compartment, some reference entities) | The source is inconsistent: e.g. only 21k of 154k ReferenceGeneProduct/ReferenceIsoform nodes have `url`, and no GO term has one. The writer computes them uniformly. |
+| `moleculeType` only in source (reference entities) | Written by some later process to exactly the reference entities that lack `url`. Constant per class (Protein, Entity, Chemical, ChemicalDrug). Not derivable from a SimpleInstance. |
+| `deletedStId` only in source (5,371 DeletedInstance) | Not derivable from a SimpleInstance. |
+| `modifiedList` `order` differs (3) | Only the absolute value differs; the relative order is the same. The diff tool should compare rank. |
+| `Person.orcidId` only in slice (1) | Computed from a crossReference added after the migration. |
+
+### Follow-up fixes (Dec 14 2026)
+
+- **Extraction closure:** `GraphDBInstanceManager.closeReferences()` runs at the end of `extractInstances()`. It pulls
+  every referenced non-Event instance that is missing, with its own references. Missing Events are logged, not
+  pulled (the writer rejects them). On Autophagy it added 27 InstanceEdits, 9 Persons and 25 Species (30,080
+  instances in total); the writer now runs in strict mode with no missing references.
+- **Copied graph-only properties:** `SourcePropertyReader` reads `deletedStId` and `moleculeType` from the source
+  graph; `SliceGraphWriter.setCopiedProperties()` writes them (the slice's own values win). They are kept out of the
+  SimpleInstance attributes because the relational conversion rejects unknown attributes.
+
+## Validation D, stage 1: direct graph vs graph converted from a relational slice (Dec 14 2026)
+
+One extraction (Autophagy + species, 30,080 instances), no post-processing, dumped two ways:
+
+- **A:** `SliceGraphWriter` → `direct.db` (0.66 s + 2 s flush).
+- **B:** the unchanged relational path (`GraphToRelInstanceConvertManager`, `dumpInstances()`, `addFrontPage()`)
+  into the MySQL database `test_graph_slice_compare_20261214` (36 s), then graph-importer
+  (`ReactomeAllInstancesImporter`, compiled from the current source, run with graph-core 3.0.3.CT) → `converted.db` (44 s).
+
+Compared with `GraphComparator` (labels, every property, every relationship with stoichiometry and order rank):
+
+| Difference | Explanation |
+|---|---|
+| 5,371 `DeletedInstance.deletedStId` only in A | Copied from the source graph on purpose; the relational slice has no data to derive it. |
+| 246 `moleculeType` only in A (reference entities) | Same: copied from the source graph. |
+| 15 `equivalentTo` only in A | All 15 are the reverse direction of a pair graph-importer writes only once (checked). Intended change, see above. |
+
+Everything else is identical: the same 30,080 nodes, labels and property values (including all derived properties),
+and the same relationships with the same stoichiometry and order.
+
+How to repeat it (from `target/slice-compare`, with the Neo4j settings of `.env` in the environment):
+1. `RelationalVsGraphSliceComparisonTests` (JUnit): extracts, writes `direct.db`, creates and fills the MySQL
+   database (`RELATIONAL_DB_NAME` in the test, must not exist).
+2. graph-importer: `org.reactome.server.graph.Main -d <that database> -n $PWD/converted.db ...`, with graph-core
+   3.0.0.CT replaced by 3.0.3.CT on its classpath.
+3. `org.gk.slicing.graph.GraphComparator direct.db converted.db diff.txt`.
+
+Stage 2, after the post-processing port: the full old `slice()` vs the full new pipeline, same method.
+
+## Post-processing port (step 2)
+
+Port each `GKInstance` step to `SimpleInstance`, one at a time:
+
+| Step | Where it lives now |
+|---|---|
+| `addReleaseStatus` | `SlicingEngine` |
+| `fillIncludedLocationForComplex` | `SlicingEngine` |
+| `fillAttributeValuesForEntitySets` | `SlicingEngine` |
+| `copyReviewStatus` | `StarSystemHelper` (previous slice read with plain Cypher) |
+| `cleanUpPathwayFigures` | `SlicingEngine` |
+| `cleanUpNegativePrecedingEvents` | `SlicingEngine` |
+| diagram extraction, Cytoscape conversion, `cleanUpRepresentedPathways` | `GraphDBSliceToRelTool` |
+| front page → `TopLevelPathway`, `_Release`, `StableIdentifier.released` | `SlicingEngine` / `GraphDBSliceToRelTool` |
+
+`resetEmptyDatetimeInInstanceEdits` was only a MySQL workaround and is dropped.
+
+**Checking each step:** extraction is shared, so one run can send the same `SimpleInstance` map down both
+paths: (deep copy via `cloneInstance()` → `GKInstance` → old step) and (`SimpleInstance` → new step).
+Convert both results to a common form and compare them per step. The deep copy is required because the
+current converter shares list objects between the two representations.
+
+## Validation
+
+- **A. Graph diff tool.** Writes a sorted text dump of a graph keyed by `dbId`: each node (labels and
+  properties) and each edge (source `dbId`, type, target `dbId`, `order`, `stoichiometry`). Any two graphs
+  are compared by diffing their dumps. B and D use it.
+- **B. Slice vs source curator graph (every release, main check).** Every slice node is a copy of a source
+  node, so diff the slice against gk_central restricted to the slice's `dbId`s. Every difference must fall
+  into an expected category: edges to instances that weren't sliced, `releaseStatus`, review-status
+  changes, `Complex.includedLocation`, filled `EntitySet` members, Cytoscape-converted diagram XML,
+  `StableIdentifier.released`, `Person` created from author names, `_Deleted` replacements, removed
+  `NegativePrecedingEvent`s, `TopLevelPathway` labels, `_Release`. Anything else is a bug. A stricter later
+  version: each post-processing step records its changes, and the recorded changes and the differences must
+  match exactly.
+- **C. Checks on the slice graph alone (every release, cheap Cypher).** Node count per label matches class
+  counts in the slice map; all constraints/indexes ONLINE (`BatchInserter` checks uniqueness only
+  afterwards); `TopLevelPathway` = topics list; `_Release` present; every `Event` has `_doRelease` true;
+  curator-tool-ws can load a sample of instances from the slice.
+- **D. Old vs new pipeline (one-off acceptance).** On the same topics: old pipeline (MySQL slice → original
+  graph-importer) vs new pipeline (`SimpleInstance` → `SliceGraphWriter`), diffed with A. Only extraction
+  is shared, so a clean diff tests the post-processing port and the writer together. Keep the old path
+  runnable until this is clean on a full slice.
+
+## Order of work
+
+1. Writer (`GraphModelMapper`, `SliceGraphWriter`, `BatchInserterSink`), plus a check that the embedded
+   batch inserter and the curator-tool-ws Spring context work in one process.
+2. Graph diff tool (A).
+3. Post-processing port with per-step comparison.
+4. Graph mode in `slice()` (`sliceTarget=mysql|graph`, `slicingGraphDir=...`).
+5. Acceptance D on `topics_test.txt`, then a full slice.
+6. B and C in every release; then remove `GraphToRelInstanceConvertManager`, `dumpInstances`/`storeInstance`
+   and the MySQL settings.
+
+## Open questions
+
+- Target model assumed to be the curator graph (`*.CT`), not the release/website graph
+  (`ReactomeBatchImporter`).
+- Neo4j version for the slice: 4.4 assumed. Moving to 5.x favours the CSV + `neo4j-admin import` path.

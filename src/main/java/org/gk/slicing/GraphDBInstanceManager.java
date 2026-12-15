@@ -107,6 +107,14 @@ public class GraphDBInstanceManager {
         return null;
     }
 
+    /**
+     * Access a bean of the embedded curator-tool-ws application context, e.g. the Neo4jClient
+     * connected to the source graph database.
+     */
+    public <T> T getBean(Class<T> beanClass) {
+        return applicationContext.getBean(beanClass);
+    }
+
     private void shutdown() {
         if (applicationContext != null && applicationContext.isActive()) {
             applicationContext.close();
@@ -168,6 +176,68 @@ public class GraphDBInstanceManager {
         extractPathwayDiagrams();
         handleDeleted();
         convertAuthorNamesToAuthors();
+        closeReferences();
+    }
+
+    /**
+     * Make sure that every non-Event instance referred to by an instance in the slice is in the slice too.
+     * Some steps add instances without following their references, e.g. handleDeleted() pulls only the
+     * one-hop references of Deleted instances, so a DeletedInstance's species, an InstanceEdit's author or a
+     * DeletedControlledVocabulary's created would otherwise point outside the slice. (The relational slice
+     * stored those as dangling DB_IDs; the graph slice cannot.) Only the missing instances are pulled, each
+     * with its own references, as in the rest of the extraction.
+     *
+     * Missing Events are not pulled: whether an Event is released is decided by the event extraction. They
+     * are logged here and rejected by the slice graph writer.
+     */
+    private void closeReferences() {
+        logger.info("Closing references in the slice. Total instances in sliceInstanceCache: " + sliceInstanceCache.size());
+        Map<String, Integer> addedClass2count = new TreeMap<>();
+        Set<String> missingEvents = new TreeSet<>();
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (SimpleInstance inst : new ArrayList<>(sliceInstanceCache.values())) {
+                if (inst.getAttributes() == null)
+                    continue;
+                for (Map.Entry<String, Object> att : inst.getAttributes().entrySet()) {
+                    for (SimpleInstance ref : getReferences(att.getValue())) {
+                        if (ref.getDbId() == null || sliceInstanceCache.containsKey(ref.getDbId()))
+                            continue;
+                        if (isEvent(ref)) {
+                            missingEvents.add(inst.getDbId() + "." + att.getKey() + " -> " + ref);
+                            continue;
+                        }
+                        SimpleInstance full = getSimpleInstanceById(ref.getDbId());
+                        sliceInstanceCache.put(full.getDbId(), full);
+                        addedClass2count.merge(full.getSchemaClassName(), 1, Integer::sum);
+                        extractReferences(full); // Pulls its non-Event references not processed yet
+                        changed = true;
+                    }
+                }
+            }
+        }
+        logger.info("Reference closure completed. Instances added directly (references of these not counted): " +
+                    addedClass2count + ". Total instances in sliceInstanceCache: " + sliceInstanceCache.size());
+        if (!missingEvents.isEmpty())
+            logger.error("References to Events not in the slice (" + missingEvents.size() + "):\n\t" +
+                         String.join("\n\t", missingEvents));
+    }
+
+    /**
+     * @return the instances referred to by an attribute value: a SimpleInstance or a list of them.
+     */
+    private List<SimpleInstance> getReferences(Object value) {
+        if (value instanceof SimpleInstance)
+            return List.of((SimpleInstance) value);
+        if (!(value instanceof List))
+            return Collections.emptyList();
+        List<SimpleInstance> refs = new ArrayList<>();
+        for (Object obj : (List<?>) value) {
+            if (obj instanceof SimpleInstance)
+                refs.add((SimpleInstance) obj);
+        }
+        return refs;
     }
     
     private void extractPathwayDiagrams() {

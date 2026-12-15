@@ -24,6 +24,7 @@ import org.gk.slicing.CytoscapJSToDiagramXMLConverter;
 import org.gk.slicing.GraphDBInstanceManager;
 import org.gk.slicing.GraphToRelInstanceConvertManager;
 import org.gk.slicing.OldPostProcessingRunner;
+import org.gk.slicing.graph.DiagramLayoutSource;
 import org.gk.slicing.graph.MySQLPreviousSliceReader;
 import org.gk.slicing.graph.SlicePostProcessor;
 import org.junit.Test;
@@ -122,7 +123,7 @@ public class PostProcessingEquivalenceTests {
         old.setTargetDBAField(conversionDBA); // Looks up drawn objects in the converted slice (adaptor cache)
         old.runExtractPathwayDiagrams();
         CytoscapJSToDiagramXMLConverter cytoscapeConverter = new CytoscapJSToDiagramXMLConverter();
-        processor.extractPathwayDiagrams(new File(cytoscapeDir), xmlDir, cytoscapeConverter::convert, false);
+        processor.extractPathwayDiagrams(new DiagramLayoutSource(xmlDir, new File(cytoscapeDir)), cytoscapeConverter::convert, false);
         compare("extractPathwayDiagrams", old.getSliceMap(), newSlice,
                 List.of("representedPathway", "storedATXML", "width", "height"));
 

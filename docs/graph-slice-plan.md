@@ -234,6 +234,26 @@ stomata movement). Check them on the server: without a Cytoscape file they would
 `PathwayDiagramSlicingHelper.removeDoNotReleaseEvents()` now works on any representation of the slice through a
 `SliceLookup` (in the slice? released?); the relational path keeps its behavior.
 
+### Reading diagram layouts: `DiagramLayoutSource`
+
+`org.gk.slicing.graph.DiagramLayoutSource` holds the conventions, so that other projects (curator-tool-ws,
+diagram-converter and other release tools) can read diagram layouts the same way. It should move into a shared library
+once it is clear which projects use it.
+
+| Convention | Value |
+|---|---|
+| Diagram id | PathwayDiagram dbId, as in curator-tool-ws (Cytoscape and graph-folder files) |
+| XML file | `<xmlDir>/<dbId>.xml`: exactly the old `storedATXML` string, UTF-8, line endings kept |
+| Folders in this format | the one-time export (`diagramXmlFolder`) and a slice's diagram folder (`slicingDiagramDir`) |
+| Precedence on the curation side | `<cytoscapeDir>/<dbId>.json` (edited in the curator tool) over the XML; a slice's folder has no Cytoscape files |
+| Parsing | `readDiagram()` = reactome-base `DiagramGKBReader.openDiagram(xml)`; or `readXml()` for the raw string, e.g. for diagram-converter's `ProcessFactory.createProcess(xml, id)` |
+
+API: `xmlFile(dbId)`, `hasXml(dbId)`, `readXml(dbId)`, `readDiagram(dbId)`, `getCytoscapeFile(dbId)`, and the static
+`writeXml(dir, dbId, xml)` used by `DiagramXmlExporter` and graph mode. Unit tests: `DiagramLayoutSourceTests`.
+
+The local export (1,611 files, 35 MB, MD5-checked against `storedATXML` in `gk_central_070926_before_migration`) is
+packed for the server as `web_curator_tool/diagram/diagram_xml_gk_central_070926.tgz` (unpacks into `xml/`).
+
 ## Graph mode (Dec 15 2026)
 
 `sliceTarget=graph` (in `slicingTool.prop` or `--sliceTarget graph` on the command line): `SlicingEngine.main()`

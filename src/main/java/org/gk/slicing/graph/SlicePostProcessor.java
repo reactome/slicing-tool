@@ -2,8 +2,6 @@ package org.gk.slicing.graph;
 
 import java.awt.Dimension;
 import java.io.File;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
@@ -367,9 +365,9 @@ public class SlicePostProcessor {
      * Port of GraphDBSliceToRelTool.extractPathwayDiagrams(): for each PathwayDiagram in the slice,
      * <ol>
      * <li>keep only the represented pathways in the slice; remove the diagram if there is none;</li>
-     * <li>take its layout from &lt;cytoscapeDir&gt;/&lt;dbId&gt;.json if the diagram has been edited in the
-     *     curator tool, otherwise from &lt;xmlDir&gt;/&lt;dbId&gt;.xml (the storedATXML exported once by
-     *     {@link DiagramXmlExporter}; the old method read it from MySQL); remove the diagram if there is neither;</li>
+     * <li>take its layout from {@link DiagramLayoutSource}: the Cytoscape JSON if the diagram has been edited in
+     *     the curator tool, otherwise the XML file (the storedATXML exported once by {@link DiagramXmlExporter};
+     *     the old method read it from MySQL); remove the diagram if there is neither;</li>
      * <li>remove the events that are not released, and what is drawn only for them
      *     (PathwayDiagramSlicingHelper.removeDoNotReleaseEvents(), looking things up in this slice);</li>
      * <li>store the diagram XML in the storedATXML attribute, and the new width and height if the diagram changed.
@@ -379,8 +377,7 @@ public class SlicePostProcessor {
      * A Cytoscape file that cannot be converted falls back to the archived XML, and is reported; with
      * failOnConversionError, it is an error instead.
      */
-    public DiagramReport extractPathwayDiagrams(File cytoscapeDir,
-                                                File xmlDir,
+    public DiagramReport extractPathwayDiagrams(DiagramLayoutSource layouts,
                                                 CytoscapeConverter cytoscapeConverter,
                                                 boolean failOnConversionError) throws Exception {
         DiagramReport report = new DiagramReport();
@@ -405,8 +402,8 @@ public class SlicePostProcessor {
                 continue; // The old method left it without XML, so it was removed
             }
             String xml = null;
-            File cytoscapeFile = cytoscapeDir == null ? null : new File(cytoscapeDir, dbId + ".json");
-            if (cytoscapeFile != null && cytoscapeFile.exists()) {
+            File cytoscapeFile = layouts.getCytoscapeFile(dbId);
+            if (cytoscapeFile != null) {
                 try {
                     // Parsed back from this XML below, as the old method did: the converted diagram may hold
                     // objects the XML does not keep (e.g. links without both ends), which would otherwise
@@ -422,11 +419,9 @@ public class SlicePostProcessor {
                 }
             }
             if (xml == null) {
-                File xmlFile = new File(xmlDir, dbId + ".xml");
-                if (xmlFile.exists()) {
-                    xml = new String(Files.readAllBytes(xmlFile.toPath()), StandardCharsets.UTF_8);
+                xml = layouts.readXml(dbId);
+                if (xml != null)
                     report.fromXml++;
-                }
             }
             if (xml == null || xml.isEmpty()) {
                 logger.error("No diagram XML for PathwayDiagram " + dbId + ". This instance will not be in the slice.");

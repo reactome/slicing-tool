@@ -4,8 +4,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
@@ -72,9 +70,7 @@ public class DiagramXmlExporter {
                     empty++;
                     continue;
                 }
-                byte[] content = xml.getBytes(StandardCharsets.UTF_8);
-                Files.write(new File(outputDir, dbId + ".xml").toPath(), content);
-                bytes += content.length;
+                bytes += DiagramLayoutSource.writeXml(outputDir, dbId, xml);
                 written++;
             }
         }

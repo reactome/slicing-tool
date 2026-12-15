@@ -3,8 +3,6 @@ package org.gk.slicing;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +11,7 @@ import java.util.TreeMap;
 
 import org.gk.persistence.MySQLAdaptor;
 import org.gk.slicing.graph.BatchInserterSink;
+import org.gk.slicing.graph.DiagramLayoutSource;
 import org.gk.slicing.graph.MySQLPreviousSliceReader;
 import org.gk.slicing.graph.PreviousSliceReader;
 import org.gk.slicing.graph.SliceGraphWriter;
@@ -138,7 +137,7 @@ public class GraphDBSliceToGraphTool {
         time = System.currentTimeMillis();
         SlicePostProcessor processor = new SlicePostProcessor(slice);
         CytoscapJSToDiagramXMLConverter[] cytoscapeConverter = {null}; // Created only if needed
-        processor.extractPathwayDiagrams(cytoscapeDir, diagramXmlDir, (file, dbId) -> {
+        processor.extractPathwayDiagrams(new DiagramLayoutSource(diagramXmlDir, cytoscapeDir), (file, dbId) -> {
             if (cytoscapeConverter[0] == null)
                 cytoscapeConverter[0] = new CytoscapJSToDiagramXMLConverter();
             return cytoscapeConverter[0].convert(file, dbId);
@@ -203,11 +202,8 @@ public class GraphDBSliceToGraphTool {
         if (!sliceDiagramDir.exists() && !sliceDiagramDir.mkdirs())
             throw new IOException("Cannot create " + sliceDiagramDir.getAbsolutePath());
         long bytes = 0;
-        for (Map.Entry<Long, String> entry : xmls.entrySet()) {
-            byte[] content = entry.getValue().getBytes(StandardCharsets.UTF_8);
-            Files.write(new File(sliceDiagramDir, entry.getKey() + ".xml").toPath(), content);
-            bytes += content.length;
-        }
+        for (Map.Entry<Long, String> entry : xmls.entrySet())
+            bytes += DiagramLayoutSource.writeXml(sliceDiagramDir, entry.getKey(), entry.getValue());
         logger.info("Wrote " + xmls.size() + " diagram XML files (" + bytes / 1024 + " KB) into " +
                     sliceDiagramDir.getAbsolutePath());
     }

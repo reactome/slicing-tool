@@ -301,6 +301,22 @@ Same settings (`topics_test.txt` = Autophagy, previous slice `reactome_97_plus_i
 
 Everything else is identical, including all post-processing results.
 
+### First full graph-mode slice (Dec 16 2026)
+
+All 34 topics of `topics.txt`, local curator graph, `-Xmx10g`, previous slice `gk_central_070926_before_migration`
+(as in `slicingTool.prop`), `setReleasedInStableIdentifier=false`.
+
+| Stage | Result | Time |
+|---|---|---|
+| Extraction | 724,106 instances (closure added 23 InstanceEdits, 1 Person, 3 Species; no missing Events) | 526 s |
+| Post-processing | 964 diagrams (11 from Cytoscape JSON, 953 from the XML export; 162 changed by the release filter; none dropped), 442 NEW + 70 UPDATED events, 5,624 includedLocations, 6,905 EntitySet compartments, 0 review statuses copied, 53 figure lists, 3 NegativePrecedingEvents removed, Release (dbId 10005365) | 4 s |
+| Writing | 724,104 nodes, 3,259,283 relationships, no missing references; `deletedStId` copied for 5,371 | 21 s |
+| Total | 547 MB database + 964 diagram files (25 MB) | 9.2 min |
+
+Peak memory 5.3 GB. The writer's 2 warnings are InstanceEdits 1598218 and 1598219 (2006), which have no displayName
+and no author in the curator graph itself (44 such InstanceEdits there). Extraction is now ~95% of the time; the
+relational mode's `dumpInstances()` alone took 9.4 min for a 544k-instance slice.
+
 ## Running the slice database
 
 Neo4j Community edition has one user database per server, not per machine. Slicing itself needs only the curator

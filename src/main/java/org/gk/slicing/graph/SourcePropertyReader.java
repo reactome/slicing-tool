@@ -17,15 +17,18 @@ import org.springframework.data.neo4j.core.Neo4jClient;
  * <ul>
  * <li>DeletedInstance.deletedStId: graph-importer computed it from the relational deletedStableIdentifier,
  *     which does not exist in the graph model.</li>
- * <li>ReferenceEntity.moleculeType: written into the curator graph by a later process.</li>
  * </ul>
  * They are not added to the SimpleInstance attributes because they are not curation attributes: the
  * relational slicing path would reject them.
+ *
+ * ReferenceEntity.moleculeType is deliberately not copied. graph-core sets it in the constructors of the
+ * ReferenceEntity classes (Protein, Entity, Chemical, ChemicalDrug), so in the curator graph only the nodes saved
+ * through curator-tool-ws have it; copying would carry that patchiness into the slice. It is left out of the slice.
  */
 public class SourcePropertyReader {
     private static final Logger logger = LoggerFactory.getLogger(SourcePropertyReader.class);
 
-    public static final List<String> COPIED_PROPERTIES = List.of("deletedStId", "moleculeType");
+    public static final List<String> COPIED_PROPERTIES = List.of("deletedStId");
     private static final int BATCH_SIZE = 5000;
 
     private final Neo4jClient client;

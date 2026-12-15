@@ -78,7 +78,8 @@ public class GraphDBSliceToRelTool extends ProjectBasedSlicingEngine {
         return this.topLevelIDs;
     }
 
-    private List<Long> readDbIds(InputStream is) throws IOException {
+    // Static so that GraphDBSliceToGraphTool reads the topic and species files the same way
+    static List<Long> readDbIds(InputStream is) throws IOException {
         List<Long> dbIds = new ArrayList<>();
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(is))) {
             String line;

@@ -112,6 +112,12 @@ writing took 0.6 s and flushing the store 2.2 s. Remaining differences, all expl
 - **Copied graph-only properties:** `SourcePropertyReader` reads `deletedStId` and `moleculeType` from the source
   graph; `SliceGraphWriter.setCopiedProperties()` writes them (the slice's own values win). They are kept out of the
   SimpleInstance attributes because the relational conversion rejects unknown attributes.
+- **`moleculeType` (Dec 15): no longer copied, and not computed.** graph-core sets it in the constructors of the
+  ReferenceEntity classes (ReferenceGeneProduct/ReferenceIsoform: Protein; ReferenceDNASequence/ReferenceRNASequence:
+  Entity; ReferenceMolecule: Chemical; ReferenceTherapeutic: ChemicalDrug; commit f12af5c). So in the curator graph
+  only nodes saved through curator-tool-ws (Spring Data Neo4j) have it, and those lost `url`/`databaseName`, which is
+  why the two sets are complementary. The website (pathway browser molecule tab) reads it to choose the structure
+  viewer. Decision: the slice does not carry it. Computing it from graph-core per class is possible later.
 
 ## Validation D, stage 1: direct graph vs graph converted from a relational slice (Dec 14 2026)
 
@@ -127,7 +133,7 @@ Compared with `GraphComparator` (labels, every property, every relationship with
 | Difference | Explanation |
 |---|---|
 | 5,371 `DeletedInstance.deletedStId` only in A | Copied from the source graph on purpose; the relational slice has no data to derive it. |
-| 246 `moleculeType` only in A (reference entities) | Same: copied from the source graph. |
+| 246 `moleculeType` only in A (reference entities) | Same: copied from the source graph (no longer, see above). |
 | 15 `equivalentTo` only in A | All 15 are the reverse direction of a pair graph-importer writes only once (checked). Intended change, see above. |
 
 Everything else is identical: the same 30,080 nodes, labels and property values (including all derived properties),
@@ -228,6 +234,52 @@ stomata movement). Check them on the server: without a Cytoscape file they would
 `PathwayDiagramSlicingHelper.removeDoNotReleaseEvents()` now works on any representation of the slice through a
 `SliceLookup` (in the slice? released?); the relational path keeps its behavior.
 
+## Graph mode (Dec 15 2026)
+
+`sliceTarget=graph` (in `slicingTool.prop` or `--sliceTarget graph` on the command line): `SlicingEngine.main()`
+hands over to `GraphDBSliceToGraphTool` before any MySQL connection. Extraction, `SlicePostProcessor` steps (in the
+old order), the Release instance, `StableIdentifier.released`, copied properties, then `SliceGraphWriter` into a new
+database directory. The default is still the relational mode.
+
+New properties:
+
+| Property | |
+|---|---|
+| `sliceTarget` | `graph` for this mode |
+| `slicingGraphDir` | database directory to create (must not exist or be empty) |
+| `diagramXmlFolder` | the `DiagramXmlExporter` output |
+| `previousSliceGraphDir` | optional: previous slice as a graph database directory; otherwise `previousSliceDb*` (MySQL). Used only with `needUpdateTrackers=true`, as in the relational mode. |
+
+Shared with the relational mode: `releaseTopicsFileName`, `speciesFileName`, `releaseNumber`, `releaseDate`,
+`lastReleaseDate`, `cytoscapeJSJsonFolder`, `failOnCytoscapeConversionError`, `setReleasedInStableIdentifier`,
+`needUpdateTrackers`. Not used: `dbHost`/`dbName`/... (source MySQL) and `slicingDb*`.
+
+With `setReleasedInStableIdentifier=true`, `released` is set in the slice before writing, and in the source curator
+graph after the slice has been written (as the relational mode does), for the StableIdentifiers that were not
+released. They are recorded first: the slice's instances are the extraction cache, so
+`GraphDBInstanceManager.setReleasedInStableIdentifiers()` would otherwise find them all released already and skip them.
+
+### Validation D, stage 2: full pipelines (Dec 15 2026)
+
+Same settings (`topics_test.txt` = Autophagy, previous slice `reactome_97_plus_i`), both modes run through
+`SlicingEngine.main()`:
+
+- **Graph mode** → `slice.db`: 30,081 nodes, 100,070 relationships; 46 s in total (extraction 39 s, post-processing
+  1 s, writing 4 s).
+- **Relational mode** → MySQL `test_graph_slice_full_20261215` (83 s, of which `dumpInstances()` 39 s), then
+  graph-importer (45 s).
+
+`GraphComparator`, graph mode (A) vs converted relational slice (B):
+
+| Difference | Explanation |
+|---|---|
+| Release node: dbId 10005076 in A, 10005077 in B | The same instance ("97 on 2026-04-02"). The relational mode gives the next DB_ID to the FrontPage first, then to `_Release`; there is no FrontPage in the graph. |
+| 5,371 `deletedStId`, 246 `moleculeType` only in A | Copied from the curator graph on purpose. `moleculeType` is no longer copied (Dec 15), so it is gone from this list. |
+| 9 `PathwayDiagram.storedATXML` only in A | graph-importer does not import it (no such field in graph-core). Compared separately with `storedATXML` in the MySQL slice: all 9 identical (8 exactly, 1 except `nextId`). |
+| 15 `equivalentTo` only in A | graph-importer writes one edge per pair. |
+
+Everything else is identical, including all post-processing results.
+
 ## Running the slice database
 
 Neo4j Community edition has one user database per server, not per machine. Slicing itself needs only the curator
@@ -283,11 +335,11 @@ current converter shares list objects between the two representations.
 ## Order of work
 
 1. Writer (`GraphModelMapper`, `SliceGraphWriter`, `BatchInserterSink`), plus a check that the embedded
-   batch inserter and the curator-tool-ws Spring context work in one process.
-2. Graph diff tool (A).
-3. Post-processing port with per-step comparison.
-4. Graph mode in `slice()` (`sliceTarget=mysql|graph`, `slicingGraphDir=...`).
-5. Acceptance D on `topics_test.txt`, then a full slice.
+   batch inserter and the curator-tool-ws Spring context work in one process. Done.
+2. Graph diff tool (A). Done (`CanonicalGraph`, `GraphComparator`).
+3. Post-processing port with per-step comparison. Done.
+4. Graph mode (`sliceTarget=graph`): done, see "Graph mode".
+5. Acceptance D on `topics_test.txt` (done, stage 2 above), then a full slice (to do).
 6. B and C in every release; then remove `GraphToRelInstanceConvertManager`, `dumpInstances`/`storeInstance`
    and the MySQL settings.
 

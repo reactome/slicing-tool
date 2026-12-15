@@ -310,6 +310,31 @@ public class GraphDBInstanceManager {
     /**
      * Set released as true for all StableIdentifier instances pulled out from the graph database.
      */
+    /**
+     * Sets released = true in the source (curator) graph for the given StableIdentifiers, whatever their value in
+     * the extraction cache. Used by the graph slicing mode, where the slice's own StableIdentifiers (the cached
+     * instances) have already been marked released, so setReleasedInStableIdentifiers() would skip them all.
+     * @param dbIds StableIdentifier dbIds that were not released in the source
+     */
+    protected void setReleasedInStableIdentifiers(Collection<Long> dbIds) {
+        logger.info("Setting released=true in the source for " + dbIds.size() + " StableIdentifier instances...");
+        int failed = 0;
+        for (Long dbId : dbIds) {
+            SimpleInstance instance = sliceInstanceCache.get(dbId);
+            if (instance == null || instance.getAttributes() == null) {
+                logger.error("StableIdentifier " + dbId + " is not in the slice or has no attributes. Not updated.");
+                failed++;
+                continue;
+            }
+            instance.getAttributes().put(ReactomeJavaConstants.released, Boolean.TRUE);
+            if (updateInstanceViaAPI(instance) == null) {
+                logger.error("Failed to update StableIdentifier instance: " + instance);
+                failed++;
+            }
+        }
+        logger.info("Setting released=true in the source completed. Failed: " + failed);
+    }
+
     protected void setReleasedInStableIdentifiers() {
         logger.info("Setting released=true for all StableIdentifier instances...");
         if (defaultPersonId == null)

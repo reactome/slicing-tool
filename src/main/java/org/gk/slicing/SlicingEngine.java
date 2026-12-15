@@ -1528,7 +1528,14 @@ public class SlicingEngine {
             Map<String, String> cmdLineProps = parsePropertiesInArgs(args);
             // Augment or override the auth.properties values.
             properties.putAll(cmdLineProps);
-            
+
+            // Graph mode: slice into a graph database, without MySQL. See GraphDBSliceToGraphTool.
+            if ("graph".equalsIgnoreCase(properties.getProperty("sliceTarget", "").trim())) {
+                GraphDBSliceToGraphTool.fromProperties(properties).slice();
+                logger.info("Total time for slicing: " + (System.currentTimeMillis() - time1) / (1000 * 60.0d) + " minutes");
+                System.exit(0); // The embedded curator-tool-ws application context has non-daemon threads
+            }
+
             // Check if it is in development mode
             String isInDev = properties.getProperty("isInDev");
             if (isInDev != null && isInDev.equals("true"))

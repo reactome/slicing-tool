@@ -81,9 +81,13 @@ public class CytoscapJSToDiagramXMLConverter {
         return diagramInstance;
     }
 
-    private RenderablePathway convert(File cytoscapeJSFile, Long diagramDbId) throws IOException, JsonProcessingException, Exception {
-        FileInputStream inputStream = new FileInputStream(cytoscapeJSFile);
-        return this.converter.convert(inputStream, diagramDbId);
+    /**
+     * Converts a Cytoscape JSON file into a diagram. Only the PathwayDiagram's dbId is needed.
+     */
+    public RenderablePathway convert(File cytoscapeJSFile, Long diagramDbId) throws IOException, JsonProcessingException, Exception {
+        try (FileInputStream inputStream = new FileInputStream(cytoscapeJSFile)) {
+            return this.converter.convert(inputStream, diagramDbId);
+        }
     }
 
     public void convertToRTPJFile(File cytoscapeJSFile, 

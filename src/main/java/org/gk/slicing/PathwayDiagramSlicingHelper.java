@@ -54,6 +54,32 @@ public class PathwayDiagramSlicingHelper {
         diagramWriter = new DiagramGKBWriter();
     }
     
+    /**
+     * How the slice sees an object drawn in a diagram.
+     */
+    public enum SliceStatus {
+        NOT_IN_SLICE,
+        RELEASED,        // _doRelease is true
+        NOT_RELEASED,    // _doRelease is false or not set
+        NO_RELEASE_FLAG  // In the slice, but not an Event (no _doRelease)
+    }
+
+    /**
+     * Looks up objects drawn in a diagram in the slice. Lets the diagram clean-up work on any representation of
+     * the slice: GKInstances (relational) or SimpleInstances (graph).
+     */
+    public interface SliceLookup {
+        SliceStatus getStatus(Long dbId) throws Exception;
+    }
+
+    /**
+     * Supplies the dbIds of the pathways contained (through hasEvent and hasMember, at any depth) by the pathways a
+     * diagram represents. Only called when the diagram has something to remove.
+     */
+    public interface ContainedPathwayIds {
+        Set<Long> get() throws Exception;
+    }
+
     public void removeDoNotReleaseEvents(GKInstance diagramInstance,
                                          MySQLAdaptor dba) throws Exception {
         RenderablePathway diagram = diagramReader.openDiagram(diagramInstance);
@@ -63,7 +89,7 @@ public class PathwayDiagramSlicingHelper {
         }
         removeDoNotReleaseEvents(diagram, diagramInstance, dba);
     }
-    
+
     /**
      * This method is used to remove doNotRelease events and its linked objects.
      * @param diagram
@@ -73,34 +99,97 @@ public class PathwayDiagramSlicingHelper {
     public void removeDoNotReleaseEvents(RenderablePathway diagram,
                                          GKInstance diagramInstance,
                                          MySQLAdaptor dba) throws Exception {
+        boolean changed = removeDoNotReleaseEvents(diagram,
+                                                   diagramInstance.getDisplayName(),
+                                                   createLookup(dba),
+                                                   () -> getContainedPathwayIds(diagramInstance));
+        if (!changed)
+            return;
+        // Make changes to the diagram instance
+        // Dimension may be changed because of the above removable
+        Dimension size = RenderUtility.getDimension(diagram);
+        // Make sure these changes should never be written back to the sourceDBA during slicing
+        diagramInstance.setAttributeValue(ReactomeJavaConstants.width,
+                                          size.width);
+        diagramInstance.setAttributeValue(ReactomeJavaConstants.height,
+                                          size.height);
+        diagramInstance.setAttributeValue(ReactomeJavaConstants.storedATXML,
+                                          generateXML(diagram));
+    }
+
+    /**
+     * The slice as seen through a MySQLAdaptor: an instance is in the slice if the adaptor can fetch it (during
+     * slicing, from its cache of the converted slice instances).
+     */
+    private SliceLookup createLookup(MySQLAdaptor dba) {
+        return dbId -> {
+            GKInstance instance = dba.fetchInstance(dbId);
+            if (instance == null)
+                return SliceStatus.NOT_IN_SLICE;
+            if (instance.getSchemClass() == null) {
+                // e.g. a GKInstance converted from a graph instance whose class has no relational counterpart
+                logger.warn("Instance " + dbId + " (" + instance.getDisplayName() + ") has no schema class. Treated as not in the slice.");
+                return SliceStatus.NOT_IN_SLICE;
+            }
+            if (!instance.getSchemClass().isValidAttribute(ReactomeJavaConstants._doRelease))
+                return SliceStatus.NO_RELEASE_FLAG;
+            Boolean doRelease = (Boolean) instance.getAttributeValue(ReactomeJavaConstants._doRelease);
+            return doRelease != null && doRelease ? SliceStatus.RELEASED : SliceStatus.NOT_RELEASED;
+        };
+    }
+
+    private Set<Long> getContainedPathwayIds(GKInstance diagramInstance) throws Exception {
+        List<GKInstance> representedPathways = diagramInstance.getAttributeValuesList(ReactomeJavaConstants.representedPathway);
+        if (representedPathways == null)
+            return Collections.emptySet();
+        return InstanceUtilities.getContainedEvents(representedPathways).stream()
+                .filter(e -> e.getSchemClass().isa(ReactomeJavaConstants.Pathway))
+                .map(e -> e.getDBID())
+                .collect(Collectors.toSet());
+    }
+
+    public RenderablePathway openDiagram(String xml) throws Exception {
+        return diagramReader.openDiagram(xml);
+    }
+
+    public String generateXML(RenderablePathway diagram) throws Exception {
+        return diagramWriter.generateXMLString(new Project(diagram));
+    }
+
+    /**
+     * Removes events that are not released (not in the slice, or _doRelease not true) from a diagram, with the
+     * objects drawn only for them, then orphan pathway nodes and empty compartments.
+     * @param diagramName for logging
+     * @return true if the diagram has been changed
+     */
+    public boolean removeDoNotReleaseEvents(RenderablePathway diagram,
+                                            String diagramName,
+                                            SliceLookup lookup,
+                                            ContainedPathwayIds containedPathwayIds) throws Exception {
         List<Renderable> components = diagram.getComponents();
         if (components == null || components.size() == 0)
-            return;
+            return false;
         Set<Renderable> toBeRemoved = new HashSet<Renderable>();
         for (Renderable r : components) {
             if (r.getReactomeId() == null)
                 continue;
-            GKInstance instance = dba.fetchInstance(r.getReactomeId());
-            if (instance == null) {
-                logger.warn(r.getReactomeId() + " in " +  diagramInstance.getDisplayName() + " is not in the slice databasae!");
+            SliceStatus status = lookup.getStatus(r.getReactomeId());
+            if (status == SliceStatus.NOT_IN_SLICE) {
+                logger.warn(r.getReactomeId() + " in " +  diagramName + " is not in the slice databasae!");
                 // Remove it if it is an Event. RenderablePathway is included here too since a Reaction
                 // or BlackBoxEvent can end up rendered as a RenderablePathway node in storedATXML.
                 if (r instanceof ProcessNode || r instanceof RenderablePathway || r instanceof HyperEdge) {
-                    processDoNotReleaseEvent(r, 
+                    processDoNotReleaseEvent(r,
                                              toBeRemoved,
-                                             dba);
+                                             lookup);
                 }
                 continue;
             }
-            if (!instance.getSchemClass().isValidAttribute(ReactomeJavaConstants._doRelease)) {
+            if (status == SliceStatus.NO_RELEASE_FLAG || status == SliceStatus.RELEASED)
                 continue;
-            }
-            Boolean doRelease = (Boolean) instance.getAttributeValue(ReactomeJavaConstants._doRelease);
-            if (doRelease != null && doRelease.booleanValue())
-                continue;
-            processDoNotReleaseEvent(r, 
+            processDoNotReleaseEvent(r,
                                      toBeRemoved,
-                                     dba);
+                                     lookup);
         }
         // Sanity check: some nodes may be linked to doNotRelease ProcessNode via FlowLines. These nodes should
         // be removed too.
@@ -124,7 +213,7 @@ public class PathwayDiagramSlicingHelper {
         }
         toBeRemoved.addAll(more);
         if (toBeRemoved.size() == 0)
-            return; // Nothing has been done
+            return false; // Nothing has been done
         // Clear-up EntitySetAndMember links if any
         List<FlowLine> linksToBeRemoved = new ArrayList<FlowLine>();
         for (Renderable r : components) {
@@ -144,20 +233,9 @@ public class PathwayDiagramSlicingHelper {
         diagram.getComponents().removeAll(toBeRemoved);
         
         // Two more extra steps to do cleaning.
-        checkOrphanProcessNodes(diagram, diagramInstance);
+        checkOrphanProcessNodes(diagram, containedPathwayIds.get());
         checkCompartments(diagram);
-        // Make changes to the diagram instance
-        // Dimension may be changed because of the above removable
-        Dimension size = RenderUtility.getDimension(diagram);
-        // Make sure these changes should never be written back to the sourceDBA during slicing
-        diagramInstance.setAttributeValue(ReactomeJavaConstants.width, 
-                                          size.width);
-        diagramInstance.setAttributeValue(ReactomeJavaConstants.height, 
-                                          size.height);
-        Project project = new Project(diagram);
-        String xml = diagramWriter.generateXMLString(project);
-        diagramInstance.setAttributeValue(ReactomeJavaConstants.storedATXML, 
-                                          xml);
+        return true;
     }
     
     /**
@@ -206,16 +284,7 @@ public class PathwayDiagramSlicingHelper {
      * @throws Exception
      */
     private void checkOrphanProcessNodes(RenderablePathway diagram,
-                                         GKInstance diagramInstance) throws Exception {
-        Set<GKInstance> containedEvents = null;
-        List<GKInstance> representedPathways = diagramInstance.getAttributeValuesList(ReactomeJavaConstants.representedPathway);
-        if (representedPathways != null) {
-            containedEvents = InstanceUtilities.getContainedEvents(representedPathways);
-        }
-        Set<Long> containedEventDBIDs = containedEvents.stream()
-                .filter(e -> e.getSchemClass().isa(ReactomeJavaConstants.Pathway))
-                .map(e -> e.getDBID())
-                .collect(Collectors.toSet());
+                                         Set<Long> containedEventDBIDs) throws Exception {
         List<Renderable> toBeRemoved = new ArrayList<>();
         for (Object r : diagram.getComponents()) {
             if (r instanceof ProcessNode) {
@@ -246,7 +315,7 @@ public class PathwayDiagramSlicingHelper {
      */
     private void processDoNotReleaseEvent(Renderable r,
                                           Set<Renderable> toBeRemoved,
-                                          MySQLAdaptor dba) throws Exception {
+                                          SliceLookup lookup) throws Exception {
         toBeRemoved.add(r);
         // There are only two types of renderables that have _doRelease = False
         if (r instanceof ProcessNode) {
@@ -276,14 +345,13 @@ public class PathwayDiagramSlicingHelper {
 //                        needRemove = false;
                         continue;
                     }
-                    GKInstance inst = dba.fetchInstance(connectedEdge.getReactomeId());
-                    if (inst == null) {
+                    SliceStatus status = lookup.getStatus(connectedEdge.getReactomeId());
+                    if (status == SliceStatus.NOT_IN_SLICE) {
 //                        needRemove = false;
 //                        break; // This has been linked to some FlowLines
                         continue; // Check others. Should not come here really. Maybe there is some reaction deleted.
                     }
-                    Boolean doRelease = (Boolean) inst.getAttributeValue(ReactomeJavaConstants._doRelease);
-                    if (doRelease != null && doRelease.booleanValue()) {
+                    if (status == SliceStatus.RELEASED) {
                         needRemove = false;
                         break; // Nothing to worry
                     }

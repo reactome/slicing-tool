@@ -1,0 +1,18 @@
+{
+  "^/download/current/diagram/": {
+    "target": "http://localhost:__DIAGRAM_FILES_PORT__",
+    "changeOrigin": true,
+    "pathRewrite": { "^/download/current/diagram": "" }
+  },
+  "/download": {
+    "target": "https://curator.reactome.org",
+    "secure": true,
+    "changeOrigin": true
+  },
+  "/reactome": {
+    "target": "https://download.reactome.org",
+    "secure": true,
+    "changeOrigin": true,
+    "pathRewrite": { "^/reactome": "" }
+  }
+}

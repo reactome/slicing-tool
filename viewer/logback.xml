@@ -1,0 +1,10 @@
+<!-- Logging for content-service when run by slice-viewer.sh: warnings and errors only, plus the start-up line.
+     Replaces the packaged logback.xml, whose levels and mail settings are filled in only by server builds. -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder><pattern>%d{HH:mm:ss} %-5level %logger{30} - %msg%n</pattern></encoder>
+  </appender>
+  <root level="WARN"><appender-ref ref="CONSOLE"/></root>
+  <logger name="org.springframework.boot.web.embedded.tomcat" level="INFO"/>
+  <logger name="org.reactome.server.service.ContentServiceApplication" level="INFO"/>
+</configuration>

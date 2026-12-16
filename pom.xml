@@ -167,6 +167,15 @@
 			<groupId>org.reactome.release</groupId>
 			<artifactId>release-common-lib</artifactId>
 			<version>1.2.0</version>
+			<!-- reactome-base 2.2.4-SNAPSHOT is used (below). The old 1.2.22 depends on javax.jnlp:jnlp and
+			     uk.ac.ebi.ols:ols-client, which are only on plain-HTTP repositories that Maven 3.8+ blocks, so an
+			     online build failed. -->
+			<exclusions>
+				<exclusion>
+					<groupId>org.reactome.base</groupId>
+					<artifactId>reactome-base</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 		<!-- The CSV parser. -->
 		<dependency>

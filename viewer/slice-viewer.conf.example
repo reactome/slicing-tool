@@ -1,0 +1,37 @@
+# Settings for slice-viewer.sh. Copy this file to slice-viewer.conf (in the same folder) and adjust the paths.
+# Lines starting with # are comments.
+
+# ---- The slice to view ----
+# The slice database folder written by the slicing tool in graph mode (slicingGraphDir), e.g. .../slice_97/slice.db
+SLICE_DB_DIR="$HOME/Documents/web_curator_tool/slice/slice_97/slice.db"
+# The slice's diagram XML folder (slicingDiagramDir), e.g. .../slice_97/diagrams
+SLICE_DIAGRAM_DIR="$HOME/Documents/web_curator_tool/slice/slice_97/diagrams"
+
+# ---- Where the viewer keeps its own files ----
+# A working copy of the database, generated diagram files, the analysis file, logs. The slice itself is never changed.
+# Each slice gets its own subfolder, named after the slice folder.
+WORK_DIR="$HOME/reactome-slice-viewer"
+
+# ---- Where the Reactome projects are checked out (git clone) ----
+# Each must be on the branch named in README.md.
+GRAPH_CORE_DIR="$HOME/git/graph-core"
+DIAGRAM_CONVERTER_DIR="$HOME/git/diagram-converter"
+SLICING_TOOL_DIR="$HOME/git/reactome/slicing-tool"
+CURATOR_TOOL_WS_DIR="$HOME/git/reactome/curator-tool-ws"
+CONTENT_SERVICE_DIR="$HOME/git/reactome/content-service"
+WEBSITE_DIR="$HOME/git/reactome/WebsiteAngular"
+
+# ---- Ports (change only if something else already uses them) ----
+NEO4J_BOLT_PORT=27687
+NEO4J_HTTP_PORT=27474
+# The website's curator-local mode expects content-service on 8686
+CONTENT_SERVICE_PORT=8686
+DIAGRAM_FILES_PORT=8090
+# 4300 rather than the usual 4200, which the curator tool front end uses
+WEBSITE_PORT=4300
+
+# ---- Memory (Java heap sizes) ----
+NEO4J_HEAP=2G
+NEO4J_PAGECACHE=1G
+CONTENT_SERVICE_HEAP=3g
+TOOLS_HEAP=6g

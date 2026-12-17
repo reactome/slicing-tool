@@ -6,6 +6,7 @@ import org.reactome.curation.CuratorToolWsApplication;
 import org.reactome.curation.controller.CurationController;
 import org.reactome.curation.model.InstanceList;
 import org.reactome.curation.model.SimpleInstance;
+import org.reactome.curation.service.CurationService;
 import org.reactome.server.graph.domain.model.DatabaseObject;
 import org.reactome.server.graph.domain.model.Event;
 import org.reactome.server.graph.domain.model.Publication;
@@ -60,7 +61,15 @@ public class GraphDBInstanceManager {
     private Long defaultPersonId;
     // Hooker to the graph database query using the controller in curator-tool-ws.
     private CurationController controller;
+    // For loading instances in batches (prefetch())
+    private CurationService curationService;
     private ConfigurableApplicationContext applicationContext;
+    // Instances loaded per batch query in prefetch()
+    private static final int BATCH_SIZE = 1000;
+    // Statistics on loading: instances loaded in batches, batch calls, instances loaded one at a time
+    private long batchLoadedInstances;
+    private long batchCalls;
+    private long singleLoadedInstances;
 
     // A list of attributes introduced by the production server that should not be considered
     // Block orthologousEvent itself will not really block the value at the data model level at the graph database since the
@@ -84,6 +93,7 @@ public class GraphDBInstanceManager {
         this.controller = initController();
         if (this.controller == null)
             throw new IllegalStateException("Cannot initialize CurationController from the application context.");
+        this.curationService = applicationContext.getBean(CurationService.class);
         this.objectMapper = new ObjectMapper();
         this.graphInstanceCache = new HashMap<>();
         this.sliceInstanceCache = new HashMap<>();
@@ -154,6 +164,7 @@ public class GraphDBInstanceManager {
         logger.info("Starting species extraction using GraphDBSlicingTool...");
         logger.info("Total instances in sliceInstanceCache: " + this.sliceInstanceCache.size());
         int preSize = sliceInstanceCache.size();
+        prefetch(speciesIds);
         for (Long dbId : speciesIds) {
             logger.info("Processing species ID: " + dbId);
             // Fetch the SimpleInstance from GraphDB
@@ -177,6 +188,7 @@ public class GraphDBInstanceManager {
         handleDeleted();
         convertAuthorNamesToAuthors();
         closeReferences();
+        logLoadStatistics();
     }
 
     /**
@@ -197,6 +209,19 @@ public class GraphDBInstanceManager {
         boolean changed = true;
         while (changed) {
             changed = false;
+            // Load the missing non-Event references in batches first
+            Set<Long> missing = new LinkedHashSet<>();
+            for (SimpleInstance inst : sliceInstanceCache.values()) {
+                if (inst.getAttributes() == null)
+                    continue;
+                for (Object value : inst.getAttributes().values()) {
+                    for (SimpleInstance ref : getReferences(value)) {
+                        if (ref.getDbId() != null && !sliceInstanceCache.containsKey(ref.getDbId()) && !isEvent(ref))
+                            missing.add(ref.getDbId());
+                    }
+                }
+            }
+            prefetch(missing);
             for (SimpleInstance inst : new ArrayList<>(sliceInstanceCache.values())) {
                 if (inst.getAttributes() == null)
                     continue;
@@ -256,6 +281,12 @@ public class GraphDBInstanceManager {
             if (diagrams == null || diagrams.size() == 0) {
                 break;
             }
+            prefetch(diagrams.stream().map(SimpleInstance::getDbId).collect(Collectors.toList()));
+            // Two passes, so that the one-hop references of the page's diagrams are loaded together. Whether a
+            // diagram is needed depends only on its represented pathways being in the slice, which the one-hop
+            // references of other diagrams cannot change (those pathways are in the slice already; the other
+            // references are not events).
+            List<SimpleInstance> needed = new ArrayList<>();
             for (SimpleInstance pd : diagrams) {
                 SimpleInstance instance = getSimpleInstanceById(pd.getDbId());
                 cleanUpRepresentedPathways(instance);
@@ -263,6 +294,10 @@ public class GraphDBInstanceManager {
                     continue;
                 sliceInstanceCache.put(pd.getDbId(), instance);
                 cleanUpRenderedInstanceInPD(instance);
+                needed.add(instance);
+            }
+            prefetchReferences(needed, false);
+            for (SimpleInstance instance : needed) {
                 extractOneHopReferences(instance);
                 instanceCount++;
             }
@@ -383,6 +418,7 @@ public class GraphDBInstanceManager {
             if (deleted == null || deleted.size() == 0) {
                 break;
             }
+            prefetch(deleted.stream().map(SimpleInstance::getDbId).collect(Collectors.toList()));
             for (SimpleInstance del : deleted) {
                 SimpleInstance instance = getSimpleInstanceById(del.getDbId());
                 sliceInstanceCache.put(instance.getDbId(), instance);
@@ -396,6 +432,7 @@ public class GraphDBInstanceManager {
         // To keep the reference graph simple, we'd like to make sure all references for Deleted instances are extracted.
         total = 0;
         logger.info("Extracting one-hop references for all Deleted instances...");
+        prefetchReferences(allDeleted, false);
         for (SimpleInstance deleted : allDeleted) {
             total++;
             extractOneHopReferences(deleted);
@@ -676,6 +713,10 @@ public class GraphDBInstanceManager {
             if (updateTrackers == null || updateTrackers.size() == 0) {
                 break;
             }
+            // Load the page in batches. The UpdateTrackers are still processed one by one, in order: whether one
+            // is extracted depends on whether its updated instance is in the slice, which the references of the
+            // ones before it can change.
+            prefetch(updateTrackers.stream().map(SimpleInstance::getDbId).collect(Collectors.toList()));
             for (SimpleInstance ut : updateTrackers) {
                 // UpdatedTracker displayName is formated like this: Update Tracker - [Complex:1604751] CTRB1 [extracellular region] - v44:[addName]
                 // Therefore we can check if it should be processed based on updated id in display name
@@ -727,13 +768,8 @@ public class GraphDBInstanceManager {
     private void extractEvents() {
         if (topLevelIDs == null || topLevelIDs.size() == 0)
             throw new IllegalStateException("Top-level IDs have not been set.");
-        logger.info("Starting event extraction using GraphDBSlicingTool.");
-        for (Long dbId : topLevelIDs) {
-            logger.info("Processing top-level ID: " + dbId);
-            // Fetch the SimpleInstance from GraphDB
-            extractHasEvent(dbId);
-            logger.info("Done: " + dbId);
-        }
+        logger.info("Starting event extraction using GraphDBSlicingTool. Top-level IDs: " + topLevelIDs);
+        extractHasEvent(topLevelIDs);
         logger.info("Event extraction completed: " + sliceInstanceCache.size() + " events extracted.");
         // Remove non-released events from the cache
         logger.info("Removing non-released events from the cache.");
@@ -747,17 +783,8 @@ public class GraphDBInstanceManager {
 //        checkSpecies(186860L);
         // Now extract all references for all non-event instances
         logger.info("Starting reference extraction...");
-        Set<Long> eventIds = new HashSet<>(sliceInstanceCache.keySet());
-        int processedCount = 0;
-        for (Long dbId : eventIds) {
-//            logger.info("Processing event ID for references: " + dbId);
-            SimpleInstance instance = sliceInstanceCache.get(dbId);
-            extractReferences(instance);
-            processedCount++;
-            if (processedCount % 100 == 0) {
-                logger.info("Processed " + processedCount + " events for references.");
-            }
-        }
+        // All events at once: the references are pulled one level at a time, each level loaded in batches
+        extractReferences(new ArrayList<>(sliceInstanceCache.values()));
         logger.info("Reference extraction completed. Total instances in sliceInstanceCahce: " + sliceInstanceCache.size());
         // Remove non-released events from attributes
         logger.info("Removing non-released events from attributes.");
@@ -815,6 +842,8 @@ public class GraphDBInstanceManager {
         Set<SimpleInstance> current = new HashSet<>(eventMap.values());
         Set<SimpleInstance> next = new HashSet<>();
         while (!current.isEmpty()) {
+            // Every referenced instance is looked up below: load them in batches first
+            prefetchReferences(current, false);
             for (SimpleInstance instance : current) {
                 if (instance.getAttributes() == null)
                     continue;
@@ -880,22 +909,30 @@ public class GraphDBInstanceManager {
 
 
     /**
-     * Extract the event branch starting from the given top-level event.
+     * Extract the event branches starting from the given top-level events: every released event reachable through
+     * hasEvent from released events. Done one level at a time, each level loaded in batches (prefetch()).
      * Note: hasMember is not used in the data model any more.
-     * @param dbId for the Event object.
+     * @param dbIds the top-level events
      */
-    private void extractHasEvent(Long dbId) {
-        if (sliceInstanceCache.containsKey(dbId))
-            return; // Already processed
-        SimpleInstance event = getSimpleInstanceById(dbId);
-        if (!isReleased(event))
-            return; // Skip non-released events
-        sliceInstanceCache.put(dbId, event);
-        List<SimpleInstance> hasEventList = (List<SimpleInstance>) event.getAttributes().get(ReactomeJavaConstants.hasEvent);
-        if (hasEventList == null || hasEventList.size() == 0)
-            return;
-        for (SimpleInstance subEvent : hasEventList) {
-            extractHasEvent(subEvent.getDbId());
+    private void extractHasEvent(List<Long> dbIds) {
+        List<Long> level = new ArrayList<>(dbIds);
+        while (!level.isEmpty()) {
+            prefetch(level);
+            List<Long> next = new ArrayList<>();
+            for (Long dbId : level) {
+                if (sliceInstanceCache.containsKey(dbId))
+                    continue; // Already processed
+                SimpleInstance event = getSimpleInstanceById(dbId);
+                if (!isReleased(event))
+                    continue; // Skip non-released events
+                sliceInstanceCache.put(dbId, event);
+                List<SimpleInstance> hasEventList = (List<SimpleInstance>) event.getAttributes().get(ReactomeJavaConstants.hasEvent);
+                if (hasEventList == null || hasEventList.size() == 0)
+                    continue;
+                for (SimpleInstance subEvent : hasEventList)
+                    next.add(subEvent.getDbId());
+            }
+            level = next;
         }
     }
     
@@ -926,40 +963,66 @@ public class GraphDBInstanceManager {
         return (doRelease != null && doRelease);
     }
     
-    private void extractNonEventReferences(SimpleInstance instance) {
-        if (isEvent(instance) || refsProcessedIds.contains(instance.getDbId()))
-            return; // Only process non-event instances
-        // Need to get all attributes
-        instance = getSimpleInstanceById(instance.getDbId());
-        sliceInstanceCache.put(instance.getDbId(), instance);
-        extractReferences(instance);
+    private void extractReferences(SimpleInstance instance) {
+        extractReferences(Collections.singletonList(instance));
     }
 
-    private void extractReferences(SimpleInstance instance) {
-        if (instance.getAttributes() == null || instance.getAttributes().size() == 0)
-            return; // Nothing more to do
-//        logger.info("Extracting references for instance: " + instance);
-        refsProcessedIds.add(instance.getDbId());
-        for (String attName : instance.getAttributes().keySet()) {
-            Object attValue = instance.getAttributes().get(attName);
-            if (attValue == null)
-                continue;
-            if (attValue instanceof SimpleInstance) {
-                extractNonEventReferences((SimpleInstance) attValue);
-                continue;
-            }
-            if (attValue instanceof List) {
-                List<Object> attValues = (List<Object>) attValue;
-                if (attValues.size() == 0)
-                    continue;
-                // Peek at the first element to see if it is a reference
-                if (!(attValues.get(0) instanceof SimpleInstance))
-                    continue; // Not a list of references
-                for (Object obj : attValues) {
-                    extractNonEventReferences((SimpleInstance) obj);
+    /**
+     * Pulls into the slice every non-Event instance reachable from the given instances through references, without
+     * going through Events or through instances whose references have been processed already. This is the closure
+     * the former depth-first version built (one instance and one recursion at a time); here it is built one level
+     * at a time, so that each level is loaded in batches (prefetch()). The rules are the same: an instance's
+     * references are processed once (refsProcessedIds, set when an instance with attributes is processed), and
+     * references to Events are not followed.
+     */
+    private void extractReferences(Collection<SimpleInstance> instances) {
+        List<SimpleInstance> level = new ArrayList<>(instances);
+        while (!level.isEmpty()) {
+            // The non-Event references of this level whose own references have not been processed yet
+            Map<Long, SimpleInstance> refs = new LinkedHashMap<>();
+            for (SimpleInstance instance : level) {
+                if (instance.getAttributes() == null || instance.getAttributes().size() == 0)
+                    continue; // Nothing more to do
+                refsProcessedIds.add(instance.getDbId());
+                for (Object attValue : instance.getAttributes().values()) {
+                    for (SimpleInstance ref : getReferenceValues(attValue)) {
+                        if (!isEvent(ref) && !refsProcessedIds.contains(ref.getDbId()))
+                            refs.putIfAbsent(ref.getDbId(), ref);
+                    }
                 }
             }
+            prefetch(refs.keySet());
+            List<SimpleInstance> next = new ArrayList<>(refs.size());
+            for (Long dbId : refs.keySet()) {
+                if (refsProcessedIds.contains(dbId))
+                    continue;
+                // Need to get all attributes
+                SimpleInstance full = getSimpleInstanceById(dbId);
+                sliceInstanceCache.put(dbId, full);
+                next.add(full);
+            }
+            level = next;
         }
+    }
+
+    /**
+     * The instances in an attribute value, with the rule the extraction has always used: a SimpleInstance, or a
+     * list whose first element is a SimpleInstance.
+     */
+    private List<SimpleInstance> getReferenceValues(Object attValue) {
+        if (attValue instanceof SimpleInstance)
+            return Collections.singletonList((SimpleInstance) attValue);
+        if (attValue instanceof List) {
+            List<?> attValues = (List<?>) attValue;
+            // Peek at the first element to see if it is a reference
+            if (!attValues.isEmpty() && attValues.get(0) instanceof SimpleInstance) {
+                List<SimpleInstance> rtn = new ArrayList<>(attValues.size());
+                for (Object obj : attValues)
+                    rtn.add((SimpleInstance) obj);
+                return rtn;
+            }
+        }
+        return Collections.emptyList();
     }
     
     private void extractOneHopReferences(SimpleInstance instance) {
@@ -1014,15 +1077,67 @@ public class GraphDBInstanceManager {
         }
         // Fetch from RESTful API (pseudo-code, replace with actual API call)
         SimpleInstance simpleInstance = fetchSimpleInstanceFromAPI(dbId);
+        singleLoadedInstances++;
         if (simpleInstance != null) {
-            // Clean up the instance at the top
-            if (simpleInstance.getAttributes() != null) {
-                simpleInstance.getAttributes().keySet().removeAll(escapedAttributes);
-            }
-            graphInstanceCache.put(dbId, simpleInstance);
+            cacheInstance(simpleInstance);
         }
         else throw new IllegalArgumentException("Instance with dbId " + dbId + " not found.");
         return simpleInstance;
+    }
+
+    private void cacheInstance(SimpleInstance simpleInstance) {
+        // Clean up the instance at the top
+        if (simpleInstance.getAttributes() != null) {
+            simpleInstance.getAttributes().keySet().removeAll(escapedAttributes);
+        }
+        graphInstanceCache.put(simpleInstance.getDbId(), simpleInstance);
+    }
+
+    /**
+     * Loads the instances not cached yet into the cache, BATCH_SIZE at a time (curator-tool-ws
+     * CurationService.findInstancesFast(): one query for their classes and one per class), so that the
+     * getSimpleInstanceById() calls that follow are served from the cache instead of costing two round trips
+     * each. Instances a batch does not return are loaded one at a time by getSimpleInstanceById(), as before.
+     */
+    private void prefetch(Collection<Long> dbIds) {
+        List<Long> missing = new ArrayList<>();
+        for (Long dbId : new LinkedHashSet<>(dbIds)) {
+            if (dbId != null && !graphInstanceCache.containsKey(dbId))
+                missing.add(dbId);
+        }
+        for (int i = 0; i < missing.size(); i += BATCH_SIZE) {
+            List<Long> batch = missing.subList(i, Math.min(i + BATCH_SIZE, missing.size()));
+            Map<Long, SimpleInstance> loaded = curationService.findInstancesFast(batch);
+            batchCalls++;
+            for (SimpleInstance inst : loaded.values()) {
+                cacheInstance(inst);
+                batchLoadedInstances++;
+            }
+        }
+    }
+
+    /**
+     * prefetch() for the instances referred to by the given instances.
+     * @param nonEventsOnly to skip references to Events
+     */
+    private void prefetchReferences(Collection<SimpleInstance> instances, boolean nonEventsOnly) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (SimpleInstance inst : instances) {
+            if (inst.getAttributes() == null)
+                continue;
+            for (Object value : inst.getAttributes().values()) {
+                for (SimpleInstance ref : getReferences(value)) {
+                    if (!nonEventsOnly || !isEvent(ref))
+                        ids.add(ref.getDbId());
+                }
+            }
+        }
+        prefetch(ids);
+    }
+
+    private void logLoadStatistics() {
+        logger.info("Instance loading: " + batchLoadedInstances + " instances in " + batchCalls + " batches (" +
+                    BATCH_SIZE + " per batch at most), " + singleLoadedInstances + " one at a time.");
     }
     
     private boolean existsByDbId(Long dbId) {

@@ -110,7 +110,10 @@ java -Xmx10g -cp target/classes:$(cat target/slicing-tool.cp) org.gk.slicing.Sli
 - `slicingTool.prop` and the topic/species files are read from the classpath (`target/classes`): after editing them,
   run `mvn -q process-resources` (or `compile`) again. Command-line `--name value` options need no rebuild, e.g.
   `... org.gk.slicing.SlicingEngine --sliceTarget graph --slicingGraphDir /data/slices/slice_98/slice.db`.
-- Full slice (34 topics, Dec 2026): 9.2 min (extraction 526 s, post-processing 4 s, writing 21 s), peak memory 5.3 GB.
+- Full slice (34 topics, Dec 17 2026, on a laptop with a local Neo4j): 2.2 min (extraction 106 s, writing 23 s), about
+  3 GB of memory. The extraction loads instances from the curator graph in batches of 1,000 (one query for their
+  classes, one per class), so its time depends mostly on the number of queries, not on the latency to Neo4j
+  (before batching it made two queries per instance: 10 min locally, 30+ min on the server).
 - With `setReleasedInStableIdentifier=true`, StableIdentifiers are set released in the curator graph **after** the
   slice has been written.
 

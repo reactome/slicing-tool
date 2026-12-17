@@ -317,6 +317,20 @@ Peak memory 5.3 GB. The writer's 2 warnings are InstanceEdits 1598218 and 159821
 and no author in the curator graph itself (44 such InstanceEdits there). Extraction is now ~95% of the time; the
 relational mode's `dumpInstances()` alone took 9.4 min for a 544k-instance slice.
 
+### Batched extraction (Dec 17 2026)
+
+The extraction loaded every instance with its own two queries (its class, then the instance: curator-tool-ws
+`findInstanceFast()`), one at a time, about 1.45 million sequential round trips for a full slice: 10 min locally,
+30+ min on the server, where each round trip costs a few milliseconds. Now `GraphDBInstanceManager.prefetch()` loads
+the instances of each step in batches of 1,000 through curator-tool-ws `CurationService.findInstancesFast()` (one
+query for the classes, one per class; `findInstanceFast()` is the same code with one dbId). The traversal rules are
+unchanged; the reference walk and the event tree go one level at a time so that each level is one batch. Anything a
+batch does not return is still loaded one at a time, as before.
+
+Full slice, same topics, before and after: extraction 600 s -> 106 s, total 10.6 -> 2.2 min; 727,704 instances
+loaded in 863 batches, none one at a time. `GraphComparator`: no differences (724,104 nodes, 3,259,283
+relationships); the 964 diagram files are identical.
+
 ## Running the slice database
 
 Neo4j Community edition has one user database per server, not per machine. Slicing itself needs only the curator

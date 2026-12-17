@@ -27,15 +27,17 @@ Set in `src/main/resources/slicingTool.prop`, or on the command line as `--name 
 | `slicingGraphDir` | yes | The slice database directory to create. Must not exist or be empty (checked before the extraction starts). |
 | `slicingDiagramDir` | yes | The directory for the diagram XML files. Must not exist or be empty. |
 | `diagramXmlFolder` | yes | The diagram XML exported once from the last relational gk_central (see 2.2). Used for diagrams never edited in the curator tool. |
-| `previousSliceGraphDir` | no | The previous slice as a graph database directory, for copying higher review statuses (with `needUpdateTrackers=true`). If not set, the relational previous slice (`previousSliceDb*`) is used. Read directly from the store files: no Neo4j server needed, but the directory must not be in use by one. |
+| `previousSliceGraphDir` | no | The previous slice as a graph database directory, for copying higher review statuses. If not set, the relational previous slice (`previousSliceDb*`) is used when `previousSliceDbName` is set; with neither, no review status is copied (logged). Read directly from the store files: no Neo4j server needed, but the directory must not be in use by one. |
 | `defaultPersonId` | with `setReleasedInStableIdentifier=true` | The Person for the InstanceEdit created when StableIdentifiers are set released in the curator graph. |
 
 Existing parameters graph mode uses: `releaseTopicsFileName`, `speciesFileName`, `releaseNumber`, `releaseDate`,
-`lastReleaseDate`, `cytoscapeJSJsonFolder`, `failOnCytoscapeConversionError`, `setReleasedInStableIdentifier`,
-`needUpdateTrackers` (+ `previousSliceDb*` if `previousSliceGraphDir` is not set).
+`lastReleaseDate`, `cytoscapeJSJsonFolder`, `failOnCytoscapeConversionError`, `setReleasedInStableIdentifier`
+(+ `previousSliceDb*` if `previousSliceGraphDir` is not set).
 
-Not used in graph mode: the source MySQL (`dbHost`, `dbName`, `dbUser`, `dbPwd`, `dbPort`) and the slice MySQL
-(`slicingDb*`).
+Not used in graph mode: the source MySQL (`dbHost`, `dbName`, `dbUser`, `dbPwd`, `dbPort`), the slice MySQL
+(`slicingDb*`), and `needUpdateTrackers`/`uploadUpdateTrackersToSource` (UpdateTrackers are not created).
+In both modes the previous slice is used for review statuses whenever it is configured, whatever `needUpdateTrackers`
+says.
 
 ## 2. How to configure
 
@@ -84,7 +86,6 @@ speciesFileName=Species.txt
 releaseNumber=97
 releaseDate=2026-04-02
 lastReleaseDate=2026-03-15
-needUpdateTrackers=true
 # For the first graph release, the previous (relational) slice:
 previousSliceDbHost=localhost
 previousSliceDbName=reactome_97_plus_i

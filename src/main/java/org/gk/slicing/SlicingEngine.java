@@ -1631,17 +1631,24 @@ public class SlicingEngine {
             if (updateReviewStatusToSource.equals("true"))
                 engine.updateReviewStatusToSource = true;
             
-            // Only create UpdateTracker instances if "needUpdateTrackers" is set to true.
+            // The previous slice, used to copy higher review statuses (copyReviewStatus()): whenever one is
+            // configured. It used to be opened only with needUpdateTrackers=true, which is about UpdateTracker
+            // instances and has nothing to do with review statuses.
             MySQLAdaptor previousSliceDBA = null;
-            boolean needUpdateTrackers = false;
-            if (properties.getProperty("needUpdateTrackers").toLowerCase().equals("true")) {
-                needUpdateTrackers = true;
-                logger.info("Revision detection requested.");
+            String previousSliceDbName = properties.getProperty("previousSliceDbName");
+            if (previousSliceDbName != null && previousSliceDbName.trim().length() > 0) {
                 previousSliceDBA = new MySQLAdaptor(properties.getProperty("previousSliceDbHost"),
-                                                    properties.getProperty("previousSliceDbName"),
+                                                    previousSliceDbName.trim(),
                                                     properties.getProperty("previousSliceDbUser"),
                                                     properties.getProperty("previousSliceDbPwd"),
                                                     Integer.parseInt(properties.getProperty("previousSliceDbPort")));
+            }
+            else
+                logger.warn("No previous slice configured (previousSliceDbName): review statuses will not be copied from it.");
+            // Only create UpdateTracker instances if "needUpdateTrackers" is set to true.
+            boolean needUpdateTrackers = "true".equalsIgnoreCase(properties.getProperty("needUpdateTrackers"));
+            if (needUpdateTrackers) {
+                logger.info("Revision detection requested.");
                 String text = properties.getProperty("uploadUpdateTrackersToSource");
                 if (text != null && text.equals("true"))
                     engine.uploadUpdateTrackersToSource = true;

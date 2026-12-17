@@ -42,15 +42,15 @@ import org.springframework.data.neo4j.core.Neo4jClient;
  *
  * Properties, in addition to those shared with the relational mode (releaseTopicsFileName, speciesFileName,
  * releaseNumber, releaseDate, lastReleaseDate, cytoscapeJSJsonFolder, failOnCytoscapeConversionError,
- * setReleasedInStableIdentifier, needUpdateTrackers, and defaultPersonId, required with
- * setReleasedInStableIdentifier=true for the InstanceEdit of the commits to the curator graph):
+ * setReleasedInStableIdentifier, and defaultPersonId, required with setReleasedInStableIdentifier=true for the
+ * InstanceEdit of the commits to the curator graph):
  * <ul>
  * <li>slicingGraphDir: the database directory to create;</li>
  * <li>slicingDiagramDir: the directory for the slice's diagram XML files (must not exist or be empty);</li>
  * <li>diagramXmlFolder: the diagram XML exported once by DiagramXmlExporter;</li>
  * <li>previousSliceGraphDir (optional): the previous slice as a graph database directory, for the review status
- *     step. If it is not set, the relational previous slice (previousSliceDb*) is used. Either is used only with
- *     needUpdateTrackers=true, as in the relational mode.</li>
+ *     step. If it is not set, the relational previous slice (previousSliceDb*) is used if previousSliceDbName is
+ *     set; otherwise no review status is copied. needUpdateTrackers is not used in graph mode.</li>
  * </ul>
  * The source MySQL database (dbName, ...) and the slice MySQL database (slicingDb*) are not used.
  */
@@ -91,18 +91,23 @@ public class GraphDBSliceToGraphTool {
             tool.defaultPersonId = Long.valueOf(required(props, "defaultPersonId"));
         tool.sliceGraphDir = new File(required(props, "slicingGraphDir"));
         tool.sliceDiagramDir = new File(required(props, "slicingDiagramDir"));
-        if ("true".equalsIgnoreCase(props.getProperty("needUpdateTrackers"))) {
-            String previousGraphDir = props.getProperty("previousSliceGraphDir");
-            if (previousGraphDir != null && !previousGraphDir.trim().isEmpty()) {
-                tool.previousSlice = new StorePreviousSliceReader(new File(previousGraphDir.trim()));
-            }
-            else {
-                tool.previousSlice = new MySQLPreviousSliceReader(new MySQLAdaptor(required(props, "previousSliceDbHost"),
-                                                                                   required(props, "previousSliceDbName"),
-                                                                                   required(props, "previousSliceDbUser"),
-                                                                                   required(props, "previousSliceDbPwd"),
-                                                                                   Integer.parseInt(required(props, "previousSliceDbPort"))));
-            }
+        // The previous slice, for the review status step: used whenever one is configured (needUpdateTrackers,
+        // which the relational mode still requires for it, plays no part here: UpdateTrackers are not created).
+        String previousGraphDir = props.getProperty("previousSliceGraphDir");
+        String previousDbName = props.getProperty("previousSliceDbName");
+        if (previousGraphDir != null && !previousGraphDir.trim().isEmpty()) {
+            tool.previousSlice = new StorePreviousSliceReader(new File(previousGraphDir.trim()));
+        }
+        else if (previousDbName != null && !previousDbName.trim().isEmpty()) {
+            tool.previousSlice = new MySQLPreviousSliceReader(new MySQLAdaptor(required(props, "previousSliceDbHost"),
+                                                                               previousDbName.trim(),
+                                                                               required(props, "previousSliceDbUser"),
+                                                                               required(props, "previousSliceDbPwd"),
+                                                                               Integer.parseInt(required(props, "previousSliceDbPort"))));
+        }
+        else {
+            logger.warn("No previous slice configured (previousSliceGraphDir or previousSliceDbName): " +
+                        "review statuses will not be copied from it.");
         }
         return tool;
     }

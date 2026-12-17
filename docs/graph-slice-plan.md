@@ -269,11 +269,11 @@ New properties:
 | `slicingGraphDir` | database directory to create (must not exist or be empty) |
 | `slicingDiagramDir` | directory for the diagram XML files, `<PathwayDiagram dbId>.xml` (must not exist or be empty). Written after the database; the XML is kept out of the graph so that it is as thin as the production graph, which has no diagram XML either. |
 | `diagramXmlFolder` | the `DiagramXmlExporter` output |
-| `previousSliceGraphDir` | optional: previous slice as a graph database directory; otherwise `previousSliceDb*` (MySQL). Used only with `needUpdateTrackers=true`, as in the relational mode. |
+| `previousSliceGraphDir` | optional: previous slice as a graph database directory; otherwise `previousSliceDb*` (MySQL) if `previousSliceDbName` is set. (`needUpdateTrackers` is not used in graph mode.) |
 
 Shared with the relational mode: `releaseTopicsFileName`, `speciesFileName`, `releaseNumber`, `releaseDate`,
-`lastReleaseDate`, `cytoscapeJSJsonFolder`, `failOnCytoscapeConversionError`, `setReleasedInStableIdentifier`,
-`needUpdateTrackers`. Not used: `dbHost`/`dbName`/... (source MySQL) and `slicingDb*`.
+`lastReleaseDate`, `cytoscapeJSJsonFolder`, `failOnCytoscapeConversionError`, `setReleasedInStableIdentifier`.
+Not used: `dbHost`/`dbName`/... (source MySQL), `slicingDb*`, `needUpdateTrackers`.
 
 With `setReleasedInStableIdentifier=true`, `released` is set in the slice before writing, and in the source curator
 graph after the slice has been written (as the relational mode does), for the StableIdentifiers that were not
